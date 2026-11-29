@@ -766,7 +766,7 @@ function SystemControlRoom({strategy,asOf}:{strategy:string;asOf:string}) {
       </div>
       <div className="control-room-actions">
         <span className={`system-status ${selfTestTone}`}><CircleDot size={11}/>SELF-TEST {selfTestStatus}</span>
-        <span className={`system-status ${readinessTone}`}>READINESS {status.replaceAll("_"," ")}</span>
+        <span className={`readiness-status ${readinessTone}`}>READINESS {status.replaceAll("_"," ")}</span>
         <button className="filter-button" onClick={()=>void refresh()} disabled={loading}><RefreshCw size={14}/>{loading?"Checking…":"Refresh evidence"}</button>
       </div>
     </div>
