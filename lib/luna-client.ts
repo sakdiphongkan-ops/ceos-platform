@@ -5,29 +5,85 @@ import {
   LUNA_STRATEGY,
 } from "./luna-runtime";
 
+export type RuntimeAccountState = {
+  state?: string;
+  system_state?: string;
+  status?: string;
+  reported_status?: string;
+  runtime_status?: string;
+  session_id?: string | null;
+  session?: {
+    id?: string;
+    session_date?: string;
+    mode?: string;
+    strategy_version?: string;
+    status?: string;
+  } | null;
+  strategy_version?: string;
+  initial_capital?: number | null;
+  cash?: number | null;
+  reserved_cash?: number | null;
+  available_cash?: number | null;
+  realized_pnl?: number | null;
+  fees?: number | null;
+  peak_equity?: number | null;
+  paper_only?: boolean;
+  live_execution_allowed?: boolean;
+  runtime_fresh?: boolean;
+  heartbeat_age_ms?: number | null;
+  last_heartbeat?: string | null;
+  last_signal_bar_end?: string | null;
+  fill_model?: string | null;
+  orders_total?: number | null;
+  positions_returned?: number | null;
+  latest_source?: string | null;
+  latest_age_ms?: number | null;
+  latest_tick_ts?: string | null;
+  ticks_10s?: number;
+  ticks_30s?: number;
+  ticks_2m?: number;
+  symbols_30s?: number;
+  bid_ask_ticks_30s?: number;
+};
+
 export type RuntimeStatus = {
   ok?: boolean;
   generated_at?: string;
-  runtime?: {
-    state?: string;
-    system_state?: string;
-    session?: {
-      id?: string;
-      session_date?: string;
-      mode?: string;
-      strategy_version?: string;
-      status?: string;
-    };
-    strategy_version?: string;
+  status?: string;
+  runtime?: RuntimeAccountState | null;
+  runtime_status?: RuntimeAccountState | null;
+  paper_live?: RuntimeAccountState | null;
+  system_readiness?: {
+    status?: string;
+    blockers?: string[];
+    paper_only?: boolean;
+    real_money_execution_enabled?: boolean;
+    current_session_open?: boolean;
+    runtime_heartbeat_fresh?: boolean;
+    market_feed_verified_for_execution?: boolean;
+  } | null;
+  market_feed?: {
+    status?: string;
+    verified_realtime?: boolean;
+    verified_book_coverage_ready?: boolean;
+    verified_book_symbols?: number;
+    verified_book_coverage_pct?: number;
     latest_source?: string | null;
+    latest_ts?: string | null;
     latest_age_ms?: number | null;
-    latest_tick_ts?: string | null;
-    ticks_10s?: number;
-    ticks_30s?: number;
-    ticks_2m?: number;
-    symbols_30s?: number;
-    bid_ask_ticks_30s?: number;
-  };
+  } | null;
+  portfolio?: {
+    cash?: number | null;
+    reserved_cash?: number | null;
+    available_cash?: number | null;
+    market_value?: number | null;
+    realized_pnl?: number | null;
+    unrealized_pnl?: number | null;
+    fees?: number | null;
+    data_status?: string | null;
+    valuation_status?: string | null;
+    as_of?: string | null;
+  } | null;
   error?: { message?: string };
 };
 
@@ -120,6 +176,13 @@ export type LunaFeed = {
   execution_control: Record<string, any> | null;
   counts: Record<string, any>;
   errors: Array<Record<string, any>>;
+  paper_live?: RuntimeAccountState | null;
+  portfolio?: RuntimeStatus["portfolio"];
+  system_readiness?: RuntimeStatus["system_readiness"];
+  universe_coverage?: Record<string, any> | null;
+  agent_monitor?: Record<string, any> | null;
+  paper_equity?: Record<string, any> | null;
+  equity_history?: Array<Record<string, any>>;
   market_feed?: {
     status: string;
     verified_realtime: boolean;
@@ -143,8 +206,17 @@ export type LunaFeed = {
 
 export type ControlRoomState = {
   ok?: boolean;
+  status?: string;
   generated_at?: string;
   as_of_date?: string;
+  strategy_version?: string;
+  blockers?: string[];
+  system_readiness?: RuntimeStatus["system_readiness"];
+  execution_control?: Record<string, any> | null;
+  latest_control?: Record<string, any> | null;
+  market_feed?: RuntimeStatus["market_feed"];
+  universe_coverage?: Record<string, any> | null;
+  paper_live?: RuntimeAccountState | null;
   system_test?: {
     overall_status?: string;
     checks?: Array<{ name: string; pass: boolean }>;
@@ -252,7 +324,7 @@ export function buildLunaApiUrl(
 }
 
 export async function fetchPortfolioState(asOf: string) {
-  const [feed, runtime] = await Promise.all([
+  const [feed, runtimePayload] = await Promise.all([
     fetchJson<LunaFeed>(
       buildLunaApiUrl("feed", {
         limit: 100,
@@ -265,11 +337,22 @@ export async function fetchPortfolioState(asOf: string) {
         strategy: LUNA_STRATEGY,
         as_of: asOf,
       }),
-    ).catch((error) => ({
+    ).catch((error): RuntimeStatus => ({
       ok: false,
       error: { message: error instanceof Error ? error.message : "Runtime API unavailable" },
     })),
   ]);
+
+  // Normalize the deployed API's real paper_live/runtime_status field for the dashboard.
+  const runtimeDetails =
+    runtimePayload.runtime ??
+    runtimePayload.runtime_status ??
+    runtimePayload.paper_live ??
+    null;
+  const runtime: RuntimeStatus = {
+    ...runtimePayload,
+    runtime: runtimeDetails,
+  };
 
   return { feed, runtime };
 }
