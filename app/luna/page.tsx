@@ -11,6 +11,7 @@ import {
   marketPhaseHint, marketPhaseLabel, TIMEFRAME, uiMarketPhase, type RuntimeState,
 } from "../../lib/luna-runtime";
 import MarketHistoryPanel from "./market-history-panel";
+import AgentMonitorPanel from "./agent-monitor-panel";
 import {
   connectRealtimeMarketStream, fetchControlRoom, fetchPortfolioState, fetchShadowStatus,
   fetchTournament100, CLIENT_DEFAULTS, type ControlRoomState, type LunaFeed, type RealtimeQuote,
@@ -418,32 +419,51 @@ export default function LunaPortfolioPage() {
       ? Math.max(0,Math.round(Number(marketFeed.latest_age_ms))) + " ms old"
       : "age unavailable";
 
-  const backendRuntime=runtimeStatus?.runtime;
+  const backendRuntime=runtimeStatus?.runtime ?? runtimeStatus?.runtime_status ?? runtimeStatus?.paper_live;
   const backendStrategy=String(backendRuntime?.strategy_version??backendRuntime?.session?.strategy_version??"");
   const strategyMismatch=Boolean(backendStrategy && backendStrategy!==LUNA_STRATEGY);
-  const runtimeAgeMs=backendRuntime?.latest_age_ms != null && Number.isFinite(Number(backendRuntime.latest_age_ms)) ? Math.max(0,Number(backendRuntime.latest_age_ms)) : null;
-  const backendRuntimeLive=backendRuntime?.state==="LIVE" && Number(backendRuntime?.ticks_30s??0)>0;
-  const backendRuntimeFresh=backendRuntimeLive && runtimeAgeMs!=null && runtimeAgeMs<=10000;
+  const runtimeAgeMs=backendRuntime?.latest_age_ms != null && Number.isFinite(Number(backendRuntime.latest_age_ms))
+    ? Math.max(0,Number(backendRuntime.latest_age_ms))
+    : backendRuntime?.heartbeat_age_ms != null && Number.isFinite(Number(backendRuntime.heartbeat_age_ms))
+      ? Math.max(0,Number(backendRuntime.heartbeat_age_ms))
+      : null;
+  const backendRuntimeFresh=backendRuntime?.runtime_fresh===true;
+  const readinessStatus=String(runtimeStatus?.system_readiness?.status??"UNKNOWN");
+  const readinessBlockers=Array.isArray(runtimeStatus?.system_readiness?.blockers)
+    ? runtimeStatus.system_readiness!.blockers!
+    : [];
+  const currentSessionOpen=runtimeStatus?.system_readiness?.current_session_open===true;
+  const verifiedExecutionFeedReady=
+    runtimeStatus?.market_feed?.verified_book_coverage_ready===true ||
+    runtimeStatus?.system_readiness?.market_feed_verified_for_execution===true;
+  const marketCanTrade=marketPhase!==null && ["ACTIVE","REDUCE_ONLY","FORCE_CLOSE"].includes(marketPhase);
+  const marketStandbyPhase=marketPhase===null || ["CLOSED","BREAK","PRE_OPEN"].includes(marketPhase);
+  const noSessionOnlyBlockers=readinessBlockers.length>0 && readinessBlockers.every((blocker)=>
+    ["NO_OPEN_SESSION_FOR_TRADE_DATE","OUTSIDE_MARKET_WINDOW"].includes(blocker)
+  );
+  const backendRuntimeReady=
+    readinessStatus==="READY_FOR_PAPER_ONLY" &&
+    backendRuntimeFresh &&
+    verifiedExecutionFeedReady &&
+    currentSessionOpen &&
+    marketCanTrade;
+
   const runtimeState:RuntimeState = !live
     ? "OFFLINE"
     : error
       ? "DEGRADED"
-      : (runtimeStatus?.ok === false || !backendRuntime)
+      : (runtimeStatus?.ok===false || !backendRuntime)
         ? "DEGRADED"
-        : marketPhase==="BREAK"
+        : marketStandbyPhase || noSessionOnlyBlockers
           ? "STANDBY"
-          : backendRuntimeFresh
+          : backendRuntimeReady
             ? "ACTIVE"
-            : marketPhase==="CLOSED"
-              ? "STANDBY"
-              : backendRuntime?.state==="NO_OPEN_SESSION" || !backendRuntime?.session
-                ? "STANDBY"
-                : "DEGRADED";
+            : "DEGRADED";
 
   const runtimeLabel = ({
-    ACTIVE:"SYSTEM ACTIVE · PAPER OBSERVE",
+    ACTIVE:"SYSTEM ACTIVE · V1.5 PAPER READY",
     STANDBY:"SYSTEM ONLINE · STANDBY",
-    DEGRADED:"SYSTEM DEGRADED",
+    DEGRADED:"SYSTEM DEGRADED · GATES BLOCKED",
     OFFLINE:"SYSTEM OFFLINE"
   } as const)[runtimeState];
 
@@ -469,23 +489,27 @@ export default function LunaPortfolioPage() {
   const shadowBlocked=shadow && (shadow.orders_allowed!==true || (shadow.blockers?.length??0)>0);
   const runtimeDetail = runtimeState==="ACTIVE"
     ? strategyMismatch
-      ? `Server runtime is active and ingesting market data, but the active runtime strategy is ${backendStrategy}; the control panel is scoped to ${LUNA_STRATEGY}. This is a strategy-alignment warning, not an API outage.`
-      : shadow
-        ? `Server runtime is active · v1.4 observe engine is calculating candidates (${shadow.buy_candidates??0} BUY / ${shadow.sell_candidates??0} SELL). ${shadowBlocked ? "Order gate remains blocked by readiness." : "Order gate is available."}`
-        : `Server runtime is active · fresh backend ticks are arriving every cycle · latest source ${backendRuntime?.latest_source??"unknown"}.`
+      ? `Paper runtime is ready, but the returned strategy is ${backendStrategy}; the UI is scoped to ${LUNA_STRATEGY}. This is a strategy-alignment warning.`
+      : `v1.5 paper runtime has a current session, fresh heartbeat and verified execution-grade market book. Shadow decisions remain candidates until the paper executor records an order and fill.`
     : runtimeState==="DEGRADED"
-      ? (runtimeStatus?.ok === false || !backendRuntime)
-        ? "The portfolio feed responded, but backend runtime health is unavailable. Treat system readiness as unverified; no execution readiness can be inferred."
-        : backendRuntime?.state==="LIVE" && runtimeAgeMs!=null
-          ? `Server runtime exists, but the latest backend tick is ${Math.round(runtimeAgeMs)} ms old. Treat the feed as degraded until freshness recovers.`
-          : marketPhase==="BREAK"
-            ? "Market is in the midday break. LUNA remains online and the order gate stays closed until the afternoon session resumes."
-            : "API is reachable, but the runtime health check is not yet healthy. Review the control room before assuming execution readiness."
+      ? (runtimeStatus?.ok===false || !backendRuntime)
+        ? "The portfolio feed responded, but the runtime-status endpoint is unavailable. Execution readiness is unverified."
+        : readinessBlockers.length
+          ? `Execution readiness blocked: ${readinessBlockers.join(" · ")}.`
+          : !backendRuntimeFresh
+            ? "The paper runtime heartbeat is stale or missing."
+            : !verifiedExecutionFeedReady
+              ? "No verified execution-grade order book is available. Display quotes cannot authorize paper orders."
+              : "The v1.5 runtime is not ready for paper execution. Review backend readiness and audit evidence."
       : runtimeState==="STANDBY"
-        ? (marketPhase==="ACTIVE" || marketPhase==="REDUCE_ONLY" || marketPhase==="FORCE_CLOSE")
-          ? "API is healthy, but there is no active server session. This is standby, not an API outage."
-          : "API is healthy and ready. No trading session is running because the market is outside the execution window."
-        : "The LUNA API could not be reached. This is the only state shown as OFFLINE.";
+        ? marketPhase==="CLOSED"
+          ? "Market is closed. LUNA remains available for monitoring, but no session or execution readiness is inferred."
+          : marketPhase==="BREAK"
+            ? "Market is in the midday break. No new orders are permitted during this phase."
+            : marketPhase==="PRE_OPEN"
+              ? "Market is in pre-open. New paper entries remain locked until the active session."
+              : "The API is reachable, but there is no open strategy session. This is standby, not an API outage."
+        : "The LUNA API could not be reached. No execution readiness is assumed.";
 
   const isConnecting=loading && !feed;
   const runtimeTone=isConnecting ? "STANDBY" : runtimeState;
@@ -540,8 +564,9 @@ export default function LunaPortfolioPage() {
       <section className={`runtime-banner runtime-${runtimeTone.toLowerCase()}`} aria-live="polite">
         <div className="runtime-banner-icon"><CircleDot size={15}/></div>
         <div className="runtime-banner-copy"><strong>{runtimeDisplayLabel}</strong><span>{runtimeDisplayDetail}</span></div>
-        <div className="runtime-banner-meta"><span>API {isConnecting ? "CHECKING" : live ? "CONNECTED" : "UNREACHABLE"}</span><span>BACKEND {backendRuntime?.state??"UNKNOWN"}</span><span>LAST TICK {runtimeAgeMs!=null ? Math.round(runtimeAgeMs)+" ms" : "—"}</span></div>
+        <div className="runtime-banner-meta"><span>API {isConnecting ? "CHECKING" : live ? "CONNECTED" : "UNREACHABLE"}</span><span>BACKEND {backendRuntime?.reported_status??backendRuntime?.status??backendRuntime?.runtime_status??"UNKNOWN"}</span><span>LAST TICK {runtimeAgeMs!=null ? Math.round(runtimeAgeMs)+" ms" : "—"}</span></div>
       </section>
+      <AgentMonitorPanel feed={feed} runtime={runtimeStatus} />
       <SystemControlRoom strategy={session?.strategy_version ?? LUNA_STRATEGY} asOf={todaySessionDate} />
       <section className="live-operating-strip">
         <div className={`market-phase-cell phase-${marketPhase?.toLowerCase() ?? "syncing"}`}><span>MARKET / SET</span><strong>{marketPhaseLabelText}</strong><small>{clock ? bangkokClock(clock) : "Synchronizing clock"} · {marketPhaseHintText}</small></div>
@@ -549,11 +574,11 @@ export default function LunaPortfolioPage() {
         <div><span>KILL SWITCH</span><strong>{killSwitchDisplay}</strong><small>{killSwitchDetail}</small></div>
         <div><span>RUNTIME</span><strong>{runtimeShort}</strong><small>{!clock ? "waiting for Bangkok clock" : sessionIsToday ? "today's session detected" : "no open session today"}</small></div>
         <div><span>LIVE ORDER GATE</span><strong>{liveExecution ? "READY" : "LOCKED"}</strong><small>broker bridge status</small></div>
-        <div><span>MARKET FEED</span><strong>{realtimeFresh ? "REALTIME STREAM" : realtimeAgeMs!=null ? "STREAM STALE" : marketFeedLabel}</strong><small>{realtimeFresh ? "public WS · " + marketFeedAge : realtimeAgeMs!=null ? "last UI tick · " + marketFeedAge : marketFeedSource + " · " + marketFeedAge}</small></div><div><span>SHADOW ENGINE</span><strong>{shadow ? `${shadow.buy_candidates??0} BUY · ${shadow.sell_candidates??0} SELL` : "SYNCING"}</strong><small>{shadow?.blockers?.length ? shadow.blockers.join(" · ") : "v1.4 observe · no order"} · {shadowCoverageDetail}</small></div><div className="live-operating-note"><ShieldCheck size={15}/><span>{marketPhase==="ACTIVE" ? "Market session active — backend re-checks phase immediately before every execution." : "Market execution is locked at this phase; stale signals are shown as HOLD until a fresh in-session signal arrives."}</span></div>
+        <div><span>MARKET FEED</span><strong>{realtimeFresh ? "REALTIME STREAM" : realtimeAgeMs!=null ? "STREAM STALE" : marketFeedLabel}</strong><small>{realtimeFresh ? "public WS · " + marketFeedAge : realtimeAgeMs!=null ? "last UI tick · " + marketFeedAge : marketFeedSource + " · " + marketFeedAge}</small></div><div><span>SHADOW ENGINE</span><strong>{shadow ? `${shadow.buy_candidates??0} BUY · ${shadow.sell_candidates??0} SELL` : "SYNCING"}</strong><small>{shadow?.blockers?.length ? shadow.blockers.join(" · ") : "v1.5 Quality Gate · paper only"} · {shadowCoverageDetail}</small></div><div className="live-operating-note"><ShieldCheck size={15}/><span>{marketPhase==="ACTIVE" ? "Market session active — backend re-checks phase immediately before every execution." : "Market execution is locked at this phase; stale signals are shown as HOLD until a fresh in-session signal arrives."}</span></div>
       </section>
       <AgentDecisionPanel shadow={shadow} generatedAt={shadowStatus?.generated_at}/>
       {error&&<div className="error-banner"><span>{error}</span><button onClick={load}>Retry</button></div>}
-      <section className="summary-grid"><Metric label="Market ticks" value={String(sessionTicks.length)} sub="Latest session feed"/><Metric label="Shadow BUY" value={String(shadow?.buy_candidates??0)} sub="v1.4 candidates"/><Metric label="Shadow SELL" value={String(shadow?.sell_candidates??0)} sub="v1.4 candidates"/><Metric label="Signals" value={String(sessionSignals.length)} sub="Execution signals"/><Metric label="Orders" value={String(sessionOrders.length)} sub="Recorded this session"/>
+      <section className="summary-grid"><Metric label="Market ticks" value={String(sessionTicks.length)} sub="Latest session feed"/><Metric label="Shadow BUY" value={String(shadow?.buy_candidates??0)} sub="v1.5 candidates"/><Metric label="Shadow SELL" value={String(shadow?.sell_candidates??0)} sub="v1.5 candidates"/><Metric label="Signals" value={String(sessionSignals.length)} sub="Execution signals"/><Metric label="Orders" value={String(sessionOrders.length)} sub="Recorded this session"/>
         <Metric label="Total Equity" value={hasVerifiedPortfolioSnapshot ? `฿${money(equity)}` : "—"} sub={hasVerifiedPortfolioSnapshot ? `Initial ฿${money(initial)}` : "Awaiting verified portfolio snapshot"} positive={hasVerifiedPortfolioSnapshot ? equity>=initial : undefined}/>
         <Metric label="Market Value" value={hasMarketValue ? `฿${money(marketValue)}` : "—"} sub={hasMarketValue ? `${liveMarketValue!==null?"Fresh verified marks":"Verified portfolio snapshot"} · ${exposure!==null?exposure.toFixed(1)+"% exposure":"exposure unavailable"}` : "Awaiting verified positions / snapshot"}/>
         <Metric label="Cash" value={sessionSnapshot?.cash!=null ? `฿${money(cash)}` : "—"} sub={sessionSnapshot?.cash!=null ? "Verified snapshot cash" : "Awaiting verified portfolio snapshot"}/>
@@ -635,11 +660,12 @@ function AgentDecisionPanel({shadow,generatedAt}:{shadow:NonNullable<ShadowStatu
     <div className="agent-decision-list">
       {decisions.slice(0,5).map((decision,index)=>{
         const action=String(decision.candidate_action??"UNKNOWN").toUpperCase();
-        const actionClass=action==="BUY"?"buy":action==="SELL"?"sell":"hold";
+        const actionClass=action.startsWith("BUY")?"buy":action.startsWith("SELL")?"sell":"hold";
+        const actionLabel=action.replace(/_CANDIDATE$/," CANDIDATE");
         return <details className="agent-decision" key={decision.symbol+"-"+decision.bar_end+"-"+index}>
           <summary>
             <span className="agent-decision-symbol">{decision.symbol}</span>
-            <span className={"agent-action "+actionClass}>{action}</span>
+            <span className={"agent-action "+actionClass}>{actionLabel}</span>
             <span className="agent-decision-time">{decision.bar_end&&Number.isFinite(Date.parse(decision.bar_end))?new Date(decision.bar_end).toLocaleTimeString("en-GB",{hour12:false}):"time unavailable"}</span>
             <span className="agent-expand">View reasoning</span>
           </summary>
@@ -670,100 +696,79 @@ function SystemControlRoom({strategy,asOf}:{strategy:string;asOf:string}) {
   const [error,setError]=useState("");
 
   const refresh=useCallback(async()=>{
-    const marketPhaseNow=uiMarketPhase(new Date());
-    if(marketPhaseNow==="CLOSED"){
-      setError("");
-      setState({
-        ok:true,
-        generated_at:new Date().toISOString(),
-        as_of_date:asOf,
-        system_test:{overall_status:"DEFERRED",checks:[{name:"MARKET_CLOSED",pass:true}],summary:{integrity:true}},
-        readiness:{month_closed:false,execution_mode:"paper",paper_execution_permitted:false,live_execution_permitted:false,kill_switch:false,armed:false,ceos_feed_rows:0,ceos_allowed_rows:0},
-        fast:{forecast_rank:[]},
-        final:{summary:{rows:0,paper_sim_ready:0,live_allowed:0,top20:[]},rows:[]},
-        paper_audit:{preview_rows:0,incomplete_month_blocked_rows:0,orders_total:0,live_orders_created:false,month_closed:false}
-      });
-      setLoading(false);
-      return;
-    }
-    setLoading(true); setError("");
+    setLoading(true);
+    setError("");
     try{
       const data=await fetchControlRoom(strategy);
-      if(!data.ok) throw new Error("LUNA control API returned partial data");
+      if(data.ok!==true) throw new Error("LUNA readiness API did not return a verified payload");
       setState(data);
-    }catch(e){setError(e instanceof Error?e.message:"Unable to load LUNA control state");}
-    finally{setLoading(false);}
-  },[strategy,asOf]);
+    }catch(e){
+      setState(null);
+      setError(e instanceof Error?e.message:"Unable to load LUNA readiness evidence");
+    }finally{
+      setLoading(false);
+    }
+  },[strategy]);
 
-  useEffect(()=>{refresh(); const id=setInterval(refresh,15000); return()=>clearInterval(id);},[refresh]);
+  useEffect(()=>{void refresh();const id=setInterval(()=>{void refresh();},15000);return()=>clearInterval(id);},[refresh]);
 
-  const test=state?.system_test??{};
-  const checks=test?.checks??[];
-  const passed=checks.filter((c:any)=>c.pass).length;
-  const total=checks.length;
-  const status=total>0?(test?.overall_status??"UNKNOWN"):(loading?"LOADING":"UNAVAILABLE");
-  const readiness=state?.readiness??{};
-  const fastRows=state?.fast?.forecast_rank??[];
-  const finalSummary=state?.final?.summary??{};
-  const audit=state?.paper_audit??{};
-  const verifiedAsOf=state?.as_of_date??asOf;
+  const readiness=state?.system_readiness??{};
+  const coverage=state?.universe_coverage??{};
+  const marketFeed=state?.market_feed??{};
+  const paper=state?.paper_live??{};
+  const blockers=Array.isArray(state?.blockers)
+    ? state!.blockers!
+    : Array.isArray(readiness.blockers)
+      ? readiness.blockers!
+      : [];
+  const status=String(state?.status??readiness.status??(loading?"LOADING":"UNKNOWN"));
+  const tone=status==="READY_FOR_PAPER_ONLY"?"paper_ready":status==="BLOCKED"?"fail":"loading";
+  const verifiedAsOf=state?.generated_at??state?.as_of_date??asOf;
+  const activeUniverse=typeof coverage.active_universe==="number"?coverage.active_universe:null;
+  const verifiedBooks=typeof coverage.verified_book_symbols==="number"
+    ? coverage.verified_book_symbols
+    : typeof marketFeed.verified_book_symbols==="number"
+      ? marketFeed.verified_book_symbols
+      : null;
+  const coveragePct=typeof coverage.verified_book_coverage_pct==="number"
+    ? coverage.verified_book_coverage_pct
+    : typeof marketFeed.verified_book_coverage_pct==="number"
+      ? marketFeed.verified_book_coverage_pct
+      : null;
+  const sessionLabel=readiness.current_session_open===true?"OPEN":"NO OPEN SESSION";
+  const liveLocked=readiness.real_money_execution_enabled===false || paper.live_execution_allowed===false;
+  const runtimeLabel=paper.reported_status??paper.status??"UNKNOWN";
 
   return <section className="control-room-card">
     <div className="control-room-head">
       <div>
-        <div className="section-label">LUNA SYSTEM CONTROL ROOM</div>
-        <div className="control-room-title">ตรวจสอบระบบจริง · {strategy}</div>
-        <div className="control-room-sub">Verified market date: {verifiedAsOf} · backend-backed safety state — ไม่ใช่ mock data</div>
+        <div className="section-label">LUNA SYSTEM CONTROL ROOM · V1.5</div>
+        <div className="control-room-title">Backend readiness & gate audit</div>
+        <div className="control-room-sub">Latest API evidence · {verifiedAsOf} · no local pass/fail simulation</div>
       </div>
       <div className="control-room-actions">
-        <span className={`system-status ${status.toLowerCase()}`}><CircleDot size={11}/>{status}</span>
-        <button className="filter-button" onClick={refresh} disabled={loading}><RefreshCw size={14}/>{loading?"Checking…":"Run check"}</button>
+        <span className={`system-status ${tone}`}><CircleDot size={11}/>{status.replaceAll("_"," ")}</span>
+        <button className="filter-button" onClick={()=>void refresh()} disabled={loading}><RefreshCw size={14}/>{loading?"Checking…":"Refresh evidence"}</button>
       </div>
     </div>
 
-    {error && <div className="error-banner compact"><span>{error}</span><button onClick={refresh}>Retry</button></div>}
+    {error && <div className="error-banner compact"><span>{error}</span><button onClick={()=>void refresh()}>Retry</button></div>}
 
     <div className="control-grid">
-      <div className="control-stat"><span>SELF-TEST</span><strong>{loading?"—":total>0?`${passed}/${total}`:"—"}</strong><small>{test?.summary?.integrity && total>0?"Integrity PASS":total>0?"ตรวจพบ gate ที่ยังไม่พร้อม":loading?"กำลังตรวจสอบ…": "ไม่สามารถยืนยันผล self-test ได้"}</small></div>
-      <div className="control-stat"><span>MONTH CLOSE</span><strong>{readiness.month_closed?"CLOSED":"OPEN"}</strong><small>{verifiedAsOf}</small></div>
-      <div className="control-stat"><span>CEOS FEED</span><strong>{readiness.ceos_feed_rows??0}</strong><small>{readiness.ceos_allowed_rows??0} allowed</small></div>
-      <div className="control-stat"><span>PAPER</span><strong>{readiness.paper_execution_permitted?"READY":"LOCKED"}</strong><small>{readiness.execution_mode??"—"}</small></div>
-      <div className="control-stat"><span>LIVE</span><strong>{readiness.live_execution_permitted?"READY":"LOCKED"}</strong><small>live execution gate</small></div>
-      <div className="control-stat"><span>KILL SWITCH</span><strong>{readiness.kill_switch?"ON":"OFF"}</strong><small>{readiness.armed?"ARMED":"DISARMED"}</small></div>
+      <div className="control-stat"><span>STRATEGY</span><strong>V1.5</strong><small>{state?.strategy_version??strategy}</small></div>
+      <div className="control-stat"><span>TRADING SESSION</span><strong>{state?sessionLabel:"—"}</strong><small>{readiness.current_session_open===true?"Backend confirms an open session":"No session is reported open"}</small></div>
+      <div className="control-stat"><span>VERIFIED BOOK</span><strong>{verifiedBooks===null?"—":verifiedBooks.toLocaleString()}</strong><small>{coveragePct===null?"Coverage unavailable":coveragePct.toFixed(1)+"% of "+(activeUniverse??"—")+" active symbols"}</small></div>
+      <div className="control-stat"><span>PAPER RUNTIME</span><strong>{String(runtimeLabel).replaceAll("_"," ")}</strong><small>{paper.runtime_fresh===true?"Heartbeat within scheduler tolerance":"Heartbeat stale or unknown"}</small></div>
+      <div className="control-stat"><span>EXECUTION MODE</span><strong>{String(state?.execution_control?.execution_mode??"UNKNOWN").toUpperCase()}</strong><small>{paper.paper_only===true?"Simulation only":"Paper mode not verified"}</small></div>
+      <div className="control-stat"><span>LIVE MONEY</span><strong>{liveLocked?"LOCKED":"UNKNOWN"}</strong><small>{readiness.real_money_execution_enabled===false?"Backend explicitly disables real-money execution":"No live permission is inferred"}</small></div>
     </div>
 
-    <div className="control-columns">
-      <div className="control-panel">
-        <div className="mini-title"><ShieldCheck size={15}/> Gate audit</div>
-        <div className="gate-list">
-          {checks.map((c:any)=><div className="gate-row" key={c.name}><span>{c.name.replaceAll("_"," ")}</span><GateBadge pass={!!c.pass}/></div>)}
-          {!checks.length && <div className="muted">{loading?"กำลังโหลดผล self-test…":state?"Backend did not return self-test checks.":"Self-test unavailable — control API did not return a verified result."}</div>}
-        </div>
-      </div>
-      <div className="control-panel">
-        <div className="mini-title"><Layers3 size={15}/> Forecast / Final Authority</div>
-        <div className="forecast-meta">
-          <span>Top 20 fast rank</span><strong>{fastRows.length}</strong>
-          <span>Final rows</span><strong>{finalSummary.rows??0}</strong>
-          <span>Paper-ready rows</span><strong>{finalSummary.paper_sim_ready??0}</strong>
-        </div>
-        <div className="ladder-row">
-          {[10,5,3,1,0].map((n:number)=><span key={n} className="stage-chip ready">T-{n}</span>)}
-        </div>
-        <div className="top-symbols">
-          {fastRows.slice(0,10).map((r:any)=><span key={r.symbol}>{r.rank_no}. {r.symbol}</span>)}
-          {!fastRows.length && <span>No verified signal snapshot</span>}
-        </div>
-      </div>
-      <div className="control-panel">
-        <div className="mini-title"><History size={15}/> Paper audit</div>
-        <div className="audit-kpis">
-          <div><span>Preview</span><strong>{audit.preview_rows??0}</strong></div>
-          <div><span>Incomplete month blocked</span><strong>{audit.incomplete_month_blocked_rows??0}</strong></div>
-          <div><span>Orders created</span><strong>{audit.orders_total??0}</strong></div>
-          <div><span>Live orders</span><strong>{audit.live_orders_created?"YES":"NO"}</strong></div>
-        </div>
-        <div className="audit-note">Snapshot-backed · {audit.month_closed?"closed month":"current month locked"}</div>
+    <div className="control-panel">
+      <div className="mini-title"><ShieldCheck size={15}/> Current blockers</div>
+      <div className="gate-list">
+        {blockers.map((blocker:string)=><div className="gate-row" key={blocker}><span>{blocker.replaceAll("_"," ")}</span><span className="gate-badge fail">BLOCK</span></div>)}
+        {!blockers.length && status==="READY_FOR_PAPER_ONLY" && <div className="muted">No backend readiness blockers were returned for this measurement.</div>}
+        {!blockers.length && status!=="READY_FOR_PAPER_ONLY" && <div className="muted">The API returned no blocker list. Readiness remains {status.replaceAll("_"," ")}; do not infer permission.</div>}
       </div>
     </div>
   </section>;
