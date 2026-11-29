@@ -305,3 +305,35 @@ test("LUNA dashboard does not report false market/API states before hydration or
   assert.ok(page.includes('API {isConnecting ? "CHECKING" : live ? "CONNECTED" : "UNREACHABLE"}'));
   assert.ok(page.includes('!clock ? "waiting for Bangkok clock" : sessionIsToday'));
 });
+
+
+test("LUNA v1.5 Mission Control reads backend agent telemetry and distinguishes current from stale equity", () => {
+  const runtime = read("lib/luna-runtime.ts");
+  const client = read("lib/luna-client.ts");
+  const page = read("app/luna/page.tsx");
+  const monitor = read("app/luna/agent-monitor-panel.tsx");
+  const styles = read("app/luna/agent-monitor.module.css");
+
+  assert.match(runtime, /luna-th1h-v1\\.5\\.0-qualitygate-research/);
+  assert.match(client, /runtimePayload\\.runtime\\s*\\?\\?\\s*runtimePayload\\.runtime_status\\s*\\?\\?\\s*runtimePayload\\.paper_live/);
+  assert.match(client, /agent_monitor\\?: Record<string, any>/);
+  assert.match(client, /paper_equity\\?: Record<string, any>/);
+  assert.match(page, /<AgentMonitorPanel feed=\\{feed\\} runtime=\\{runtimeStatus\\} \\/>/);
+  assert.match(page, /system_readiness/);
+  assert.doesNotMatch(page, /MARKET_CLOSED.*pass:true/);
+  assert.match(monitor, /CURRENT EQUITY/);
+  assert.match(monitor, /LAST CONFIRMED EQUITY SNAPSHOT/);
+  assert.match(monitor, /equitySnapshot\\.status/);
+  assert.match(monitor, /live_execution_allowed/);
+  assert.match(styles, /@media/);
+});
+
+test("LUNA runtime is ACTIVE only with v1.5 paper readiness, a fresh heartbeat, an open session and verified book", () => {
+  const page = read("app/luna/page.tsx");
+  assert.match(page, /readinessStatus===\\"READY_FOR_PAPER_ONLY\\"/);
+  assert.match(page, /backendRuntimeFresh/);
+  assert.match(page, /verifiedExecutionFeedReady/);
+  assert.match(page, /currentSessionOpen/);
+  assert.match(page, /marketCanTrade/);
+  assert.doesNotMatch(page, /backendRuntimeLive=backendRuntime\\?\\.state===\\"LIVE\\"/);
+});
