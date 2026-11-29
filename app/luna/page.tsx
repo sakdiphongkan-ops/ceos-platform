@@ -493,7 +493,7 @@ export default function LunaPortfolioPage() {
       : `v1.5 paper runtime has a current session, fresh heartbeat and verified execution-grade market book. Shadow decisions remain candidates until the paper executor records an order and fill.`
     : runtimeState==="DEGRADED"
       ? (runtimeStatus?.ok===false || !backendRuntime)
-        ? "The portfolio feed responded, but the runtime-status endpoint is unavailable. Execution readiness is unverified."
+        ? "The backend runtime health is unavailable because the runtime-status endpoint did not return a verified response."
         : readinessBlockers.length
           ? `Execution readiness blocked: ${readinessBlockers.join(" · ")}.`
           : !backendRuntimeFresh
@@ -716,13 +716,24 @@ function SystemControlRoom({strategy,asOf}:{strategy:string;asOf:string}) {
   const coverage=state?.universe_coverage??{};
   const marketFeed=state?.market_feed??{};
   const paper=state?.paper_live??{};
+  const test=state?.system_test??{};
+  const checks=Array.isArray(test.checks)?test.checks:[];
+  const passed=checks.filter((check:any)=>check.pass===true).length;
+  const total=checks.length;
+  const selfTestStatus=loading
+    ? "LOADING"
+    : error || !state || total===0
+      ? "UNAVAILABLE"
+      : String(test.overall_status??"UNKNOWN").toUpperCase();
+  const selfTestTone=selfTestStatus==="PASS"&&total>0?"paper_ready":selfTestStatus==="LOADING"?"loading":"fail";
+
   const blockers=Array.isArray(state?.blockers)
     ? state!.blockers!
     : Array.isArray(readiness.blockers)
       ? readiness.blockers!
       : [];
-  const status=String(state?.status??readiness.status??(loading?"LOADING":"UNKNOWN"));
-  const tone=status==="READY_FOR_PAPER_ONLY"?"paper_ready":status==="BLOCKED"?"fail":"loading";
+  const status=String(state?.status??readiness.status??"UNKNOWN");
+  const readinessTone=status==="READY_FOR_PAPER_ONLY"?"paper_ready":status==="BLOCKED"?"fail":"loading";
   const verifiedAsOf=state?.generated_at??state?.as_of_date??asOf;
   const activeUniverse=typeof coverage.active_universe==="number"?coverage.active_universe:null;
   const verifiedBooks=typeof coverage.verified_book_symbols==="number"
@@ -738,6 +749,13 @@ function SystemControlRoom({strategy,asOf}:{strategy:string;asOf:string}) {
   const sessionLabel=readiness.current_session_open===true?"OPEN":"NO OPEN SESSION";
   const liveLocked=readiness.real_money_execution_enabled===false || paper.live_execution_allowed===false;
   const runtimeLabel=paper.reported_status??paper.status??"UNKNOWN";
+  const selfTestSummary=loading
+    ? "กำลังตรวจสอบ…"
+    : total===0
+      ? "ไม่สามารถยืนยันผล self-test ได้"
+      : passed===total && test.overall_status==="PASS"
+        ? "Integrity PASS · checks from backend"
+        : "พบ gate ที่ยังไม่ผ่านหรือยังไม่พร้อม";
 
   return <section className="control-room-card">
     <div className="control-room-head">
@@ -747,7 +765,8 @@ function SystemControlRoom({strategy,asOf}:{strategy:string;asOf:string}) {
         <div className="control-room-sub">Latest API evidence · {verifiedAsOf} · no local pass/fail simulation</div>
       </div>
       <div className="control-room-actions">
-        <span className={`system-status ${tone}`}><CircleDot size={11}/>{status.replaceAll("_"," ")}</span>
+        <span className={`system-status ${selfTestTone}`}><CircleDot size={11}/>SELF-TEST {selfTestStatus}</span>
+        <span className={`system-status ${readinessTone}`}>READINESS {status.replaceAll("_"," ")}</span>
         <button className="filter-button" onClick={()=>void refresh()} disabled={loading}><RefreshCw size={14}/>{loading?"Checking…":"Refresh evidence"}</button>
       </div>
     </div>
@@ -755,20 +774,23 @@ function SystemControlRoom({strategy,asOf}:{strategy:string;asOf:string}) {
     {error && <div className="error-banner compact"><span>{error}</span><button onClick={()=>void refresh()}>Retry</button></div>}
 
     <div className="control-grid">
-      <div className="control-stat"><span>STRATEGY</span><strong>V1.5</strong><small>{state?.strategy_version??strategy}</small></div>
-      <div className="control-stat"><span>TRADING SESSION</span><strong>{state?sessionLabel:"—"}</strong><small>{readiness.current_session_open===true?"Backend confirms an open session":"No session is reported open"}</small></div>
+      <div className="control-stat"><span>SELF-TEST</span><strong>{loading?"—":total>0?`${passed}/${total}`:"—"}</strong><small>{selfTestSummary}</small></div>
+      <div className="control-stat"><span>READINESS</span><strong>{status.replaceAll("_"," ")}</strong><small>{readiness.current_session_open===true?"Backend confirms an open session":"No paper-ready permission inferred"}</small></div>
+      <div className="control-stat"><span>TRADING SESSION</span><strong>{state?sessionLabel:"—"}</strong><small>{readiness.current_session_open===true?"Open session confirmed by backend":"No session reported open"}</small></div>
       <div className="control-stat"><span>VERIFIED BOOK</span><strong>{verifiedBooks===null?"—":verifiedBooks.toLocaleString()}</strong><small>{coveragePct===null?"Coverage unavailable":coveragePct.toFixed(1)+"% of "+(activeUniverse??"—")+" active symbols"}</small></div>
       <div className="control-stat"><span>PAPER RUNTIME</span><strong>{String(runtimeLabel).replaceAll("_"," ")}</strong><small>{paper.runtime_fresh===true?"Heartbeat within scheduler tolerance":"Heartbeat stale or unknown"}</small></div>
-      <div className="control-stat"><span>EXECUTION MODE</span><strong>{String(state?.execution_control?.execution_mode??"UNKNOWN").toUpperCase()}</strong><small>{paper.paper_only===true?"Simulation only":"Paper mode not verified"}</small></div>
       <div className="control-stat"><span>LIVE MONEY</span><strong>{liveLocked?"LOCKED":"UNKNOWN"}</strong><small>{readiness.real_money_execution_enabled===false?"Backend explicitly disables real-money execution":"No live permission is inferred"}</small></div>
     </div>
 
     <div className="control-panel">
-      <div className="mini-title"><ShieldCheck size={15}/> Current blockers</div>
+      <div className="mini-title"><ShieldCheck size={15}/> Current blockers & self-test evidence</div>
       <div className="gate-list">
         {blockers.map((blocker:string)=><div className="gate-row" key={blocker}><span>{blocker.replaceAll("_"," ")}</span><span className="gate-badge fail">BLOCK</span></div>)}
-        {!blockers.length && status==="READY_FOR_PAPER_ONLY" && <div className="muted">No backend readiness blockers were returned for this measurement.</div>}
-        {!blockers.length && status!=="READY_FOR_PAPER_ONLY" && <div className="muted">The API returned no blocker list. Readiness remains {status.replaceAll("_"," ")}; do not infer permission.</div>}
+        {checks.map((check:any)=><div className="gate-row" key={check.name}><span>{String(check.name).replaceAll("_"," ")}</span><GateBadge pass={check.pass===true}/></div>)}
+        {!checks.length && error && <div className="muted">Self-test unavailable — control API did not return a verified result.</div>}
+        {!checks.length && !error && !loading && state && <div className="muted">Backend did not return self-test checks. Readiness is shown separately and is not a substitute for self-test evidence.</div>}
+        {!checks.length && !error && loading && <div className="muted">กำลังโหลดผล self-test จาก Backend…</div>}
+        {!blockers.length && !checks.length && !error && !loading && !state && <div className="muted">Self-test unavailable.</div>}
       </div>
     </div>
   </section>;
