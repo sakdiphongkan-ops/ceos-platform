@@ -221,7 +221,13 @@ async function restoreDay(sessionDate: string) {
 
   let restored = 0;
   for (let i = 0; i < lines.length; i += 500) {
-    const batch = lines.slice(i, i + 500).map((line) => JSON.parse(line));
+    const batch = lines.slice(i, i + 500).map((line) => {
+      const row = JSON.parse(line) as Record<string, unknown>;
+      // session_date is a GENERATED ALWAYS column derived from bar_start_utc
+      // in Asia/Bangkok; leave it out so PostgreSQL recalculates it on restore.
+      delete row.session_date;
+      return row;
+    });
     const { error } = await supabase.from("luna_toptrader_m1_volume_bars").upsert(
       batch,
       { onConflict: "symbol,bar_start_utc" },
