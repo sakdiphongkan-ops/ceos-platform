@@ -242,8 +242,7 @@ begin
   );
 end;
 $function$
-
-
+;
 CREATE OR REPLACE FUNCTION public.luna_run_15m_shadow_cycle_v2(p_session_id uuid DEFAULT NULL::uuid, p_trade_date date DEFAULT CURRENT_DATE)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -454,8 +453,7 @@ BEGIN
   END IF;
 
   -- Eligibility means >=50 valid verified TopTrader bars in the rolling 10-day
-  -- history AND a verified bar at this exact cutoff. A heartbeat or another
-  -- provider's candle cannot satisfy this gate.
+  -- history AND a verified bar at this exact cutoff.
   WITH history AS (
     SELECT b.symbol,count(*)::integer AS bars
     FROM public.luna_shadow_15m_bars b
@@ -560,8 +558,7 @@ BEGIN
   );
 END;
 $function$
-
-
+;
 CREATE OR REPLACE FUNCTION public.luna_run_15m_shadow_scheduler()
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -660,4 +657,4 @@ begin
   );
 end;
 $function$
-
+;
