@@ -117,6 +117,26 @@ At audit, the v1.5 runtime was `RUNNING` and `paper_only=true` with THB 30,000 c
 
 **Required resolution:** on a real SET/mai session, observe a completed 15-minute signal bar, a subsequent verified next-bar two-sided book inside the 60-second freshness window (future tolerance at most 2 seconds), risk-approved paper order, fill with the actual source quote timestamp, ledger/cash/position update, and matching portfolio/P&L snapshot. Capture trace IDs and timestamps at every transition. Never use synthetic fixtures as production proof.
 
+### P0 — v1.5 OBSERVE / PAPER order-authority contract is contradictory
+
+A follow-up configuration audit on 2026-12-01 found a safety-critical mismatch that must be resolved before v1.5 can be called an executable paper strategy:
+
+- `luna_strategy_versions` describes `luna-th1h-v1.5.0-qualitygate-research` as **OBSERVE-only** and explicitly says **no order routing**.
+- Its new experiment `LUNA-15M-QUALITYGATE-V15` is `mode=OBSERVE`, with `orders_allowed=false` and `signal_table_writes_allowed=false`; it requires 50 verified bars and a separate strategy audit.
+- The v1.5 strategy binding, however, currently says `execution_mode=paper`, `orders_allowed=true` and `paper_orders_allowed=true`, while `live_execution_allowed=false`.
+- A separate runtime, `LUNA-PAPER-LIVE-15M-V15-PILOT`, reports `RUNNING` with THB 30,000 simulated cash and a fresh heartbeat, but its two orders are cancelled and there are no fills. A RUNNING runtime heartbeat does not override the OBSERVE experiment's order prohibition.
+- The old v1.4 `LUNA 15m Verified Bid-Ask Paper Run` experiment record says RUNNING, while its associated runtime is PAUSED. This is another experiment-vs-runtime status divergence.
+
+**Required resolution:** declare the canonical v1.5 contract as OBSERVE-only until the 50-bar verified-feed and quality-gate evidence is complete. Keep live locked and do not enable paper order routing merely by trusting the binding flag. If/when a distinct paper-execution experiment is approved, give it a separate explicit experiment identity/protocol, test its risk and order invariants independently, and require a reviewed configuration change. Do not rewrite historical orders, positions, or runtime rows to make statuses agree.
+
+### P0 — The current generic self-test is not a valid v1.5 intraday acceptance test
+
+`public.luna_system_self_test(strategy,date)` currently gates on daily fast cache/state, monthly forecast-stability stages, CEOS rows for the date, and `month_closed`. The forecast helper only returns offsets 10/5/3/1 while the self-test requires 10/5/3/1/0. Those checks do not directly certify the current v1.5 15-minute strategy's required 50 verified bars, EMA8/20/50, 4/16-bar momentum, ATR14 overextension, feed provenance, book freshness/depth, no-lookahead, or its OBSERVE-only/no-order contract.
+
+**Required resolution:** retain this test as a research/monthly-control-plane test, and create a separate v1.5 intraday readiness test whose inputs and outputs match the actual OBSERVE protocol. It must report the exact blocker and must not return PAPER_READY or imply order authority while `orders_allowed=false`. Do not change `month_closed`, synthesize forecast stages, insert CEOS rows, or relax gates solely to turn the current self-test green.
+
+The broker adapter being `UNCONFIGURED` is expected while the live broker is locked. Do not configure a broker or add credentials to make a paper-readiness dashboard green; broker configuration is a live-execution concern, not a prerequisite for this OBSERVE-only experiment.
+
 ### P1 — Legacy v1.4 positions are not reconciled
 
 The verified v1.4 runtime is PAUSED and contains 42 open positions. At audit, 0/42 had a latest TopTrader two-sided book meeting the 60-second freshness condition. A separate older v1.4 runtime also retains 33 non-zero positions. Do not merge these positions into the v1.5 pilot, mark them from stale prices, or restart either old runtime. Reconcile each legacy experiment independently using its fills and verifiable current marks.
