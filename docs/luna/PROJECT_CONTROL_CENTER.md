@@ -1,6 +1,6 @@
 # LUNA — Single Project Control Center
 
-**As-of:** 2026-12-01 14:36 Asia/Bangkok  
+**As-of:** 2026-12-01 14:52 Asia/Bangkok  
 **Project:** LUNA SET/mai 15-minute automated paper-trading system  
 **Canonical strategy under test:** `luna-th1h-v1.5.0-qualitygate-research`  
 **Pilot capital:** THB 30,000 (simulated only)  
@@ -19,7 +19,8 @@
 | Database storage | 477,146,259 bytes / 455 MiB | Above 450 MiB research stop; below 465 MiB paper operational stop and 500,000,000-byte platform reference |
 | TopTrader intraday feed | 2,813 ticks in the preceding 30 minutes; all sampled rows had positive, two-sided, non-crossed books with positive sizes | Ingestion works for observed symbols; this does not prove full-universe coverage |
 | Shadow bars | Latest persisted 15-minute bar was 12:30 BKK at the 14:36 audit | The first post-lunch 15-minute close was not yet due at the audit time |
-| v1.5 paper runtime | `RUNNING`, `paper_only=true`, THB 30,000 cash, zero reserved cash, zero realized P&L, zero fees | Runtime heartbeat exists; no v1.5 fill is recorded |
+| v1.5 paper runtime | `PAUSED`, `paper_only=true`, THB 30,000 cash, zero reserved cash, zero realized P&L, zero fees | Deliberately paused because no matching PAPER-authority experiment exists; no v1.5 fill or ledger record |
+| v1.5 OBSERVE experiment | `RUNNING`, mode `OBSERVE`, `orders_allowed=false`, `signal_table_writes_allowed=false` | Remains active for verified 15-minute bar observation only; TopTrader and shadow scheduler jobs remain active |
 | v1.5 orders | Two cancelled orders; both `NO_VERIFIED_NEXT_BAR_BOOK`; zero fills | No proven v1.5 execution/fill chain |
 | v1.4 legacy runtime | `PAUSED`; legacy positions and ledgers remain | Must not be merged into v1.5 |
 | Research dataset | 1,070,017 daily price rows, 927 symbols; latest date 2026-11-18 | Stale for the 2026-12-01 control date |
@@ -32,13 +33,13 @@
 
 - The Supabase project is reachable and its Edge Functions are deployed and active.
 - TopTrader WebSocket/market ingestion and the 15-minute shadow/paper cycle cron jobs have recent successful invocations.
-- The v1.5 pilot has a fresh heartbeat, a simulated THB 30,000 allocation, and no reserved cash.
+- The v1.5 OBSERVE experiment remains `RUNNING`; TopTrader ingestion and the 15-minute shadow scheduler remain active. The separate paper-live runtime was changed to `PAUSED`, preserving THB 30,000 cash, zero reservations, and zero realized P&L.
 - Live execution remains locked. No live broker orders were created.
 - Mission Control and LUNA Lab AppDeploy applications are deployed and reachable as separate application records.
 
 ### What is not working
 
-- No v1.5 order has progressed to a fill; two attempts were cancelled for missing verified next-bar books.
+- The only two historical v1.5 pilot orders (18 Nov) are `CANCELLED` for `NO_VERIFIED_NEXT_BAR_BOOK`; there are zero queued orders, zero fills and zero v1.5 paper-ledger rows.
 - Daily research prices are stale and the current-universe price coverage is extremely incomplete.
 - The research worker schedule is disabled while 914 symbol-ingest tasks remain queued.
 - The control-plane precompute function is still configured for v1.4, not the v1.5 pilot.
@@ -75,7 +76,7 @@ Use one logical system with the following ownership boundaries:
 
 ### P0 — Research storage governor is holding the research pipeline
 
-- Current database size at audit: **477,146,259 bytes (455 MiB)**.
+- Initial database size at the 14:36 audit: **477,146,259 bytes (455 MiB)**. A 14:51 follow-up measured **477,965,459 bytes (455.8 MiB)**; research writes remain blocked, paper operational writes remain allowed, and the project is still on the Free tier.
 - Research-write stop: **471,859,200 bytes (450 MiB)**; the database is about **5.29 MB above** this threshold.
 - Paper operational stop: **487,587,840 bytes (465 MiB)**; the paper governor still permits paper operational writes at the audit.
 - Platform limit reference: **500,000,000 bytes**; do not use this as a target or attempt to exceed it.
@@ -124,8 +125,8 @@ A follow-up configuration audit on 2026-12-01 found a safety-critical mismatch t
 
 - `luna_strategy_versions` describes `luna-th1h-v1.5.0-qualitygate-research` as **OBSERVE-only** and explicitly says **no order routing**.
 - Its new experiment `LUNA-15M-QUALITYGATE-V15` is `mode=OBSERVE`, with `orders_allowed=false` and `signal_table_writes_allowed=false`; it requires 50 verified bars and a separate strategy audit.
-- At the first audit, the v1.5 binding contradicted the OBSERVE experiment (`orders_allowed=true`, `paper_orders_allowed=true`). **This was corrected during the 2026-12-01 follow-up:** both binding flags are now `false`; `live_execution_allowed` remains `false`. The existing cycle guard was called once after the change and returned `BLOCKED_STRATEGY_NOT_APPROVED_FOR_PAPER` with `orders_created=false`, `live_orders_created=false`, and `live_fills_created=false`.
-- A separate runtime, `LUNA-PAPER-LIVE-15M-V15-PILOT`, reports `RUNNING` with THB 30,000 simulated cash and a fresh heartbeat, but its two orders are cancelled and there are no fills. A RUNNING runtime heartbeat does not override the OBSERVE experiment's order prohibition.
+- At the first audit, the v1.5 binding contradicted the OBSERVE experiment (`orders_allowed=true`, `paper_orders_allowed=true`). **This was corrected during the 2026-12-01 follow-up:** both binding flags are now `false`; `live_execution_allowed` remains `false`. The existing cycle guard returned `BLOCKED_STRATEGY_NOT_APPROVED_FOR_PAPER` with no orders or fills. The paper-live runtime was then set to `PAUSED`; the separate OBSERVE experiment remains `RUNNING`.
+- A separate runtime, `LUNA-PAPER-LIVE-15M-V15-PILOT`, was initially marked `RUNNING` with THB 30,000 simulated cash, but it had no matching PAPER-authority experiment. It was deliberately set to `PAUSED` during the follow-up; the cash and history were preserved. A runtime heartbeat never overrides the OBSERVE experiment's order prohibition.
 - The old v1.4 `LUNA 15m Verified Bid-Ask Paper Run` experiment record says RUNNING, while its associated runtime is PAUSED. This is another experiment-vs-runtime status divergence.
 
 **Current mitigation:** v1.5 binding order permissions have been set to `false` to match the existing OBSERVE protocol. Post-change verification found two historical cancelled orders, zero queued orders, zero fills, zero v1.5 paper-ledger rows, THB 30,000 cash and zero reserved cash; these were not modified. The cycle guard returned `BLOCKED_STRATEGY_NOT_APPROVED_FOR_PAPER` on a direct test. No real-money orders or broker configuration were involved.
@@ -227,6 +228,7 @@ The current audit does **not** pass gates 1–4, 7 and 10. Do not describe the b
 - **2026-12-01 follow-up safety repair:** changed only the v1.5 strategy-binding fields `orders_allowed` and `paper_orders_allowed` from `true` to `false` to match the existing OBSERVE experiment. Direct cycle test returned `BLOCKED_STRATEGY_NOT_APPROVED_FOR_PAPER`; the two existing cancelled orders, zero queued orders, zero fills, zero ledger rows, THB 30,000 cash and zero reservation remained unchanged. No raw price or core portfolio/order history was modified.
 - **2026-12-01 intraday evidence:** rolling ten-day window had 20 distinct 15-minute bar timestamps, max 20 bars per symbol (median 6), no symbol with 50 bars and zero shadow-decision rows. The OBSERVE 50-bar gate is not met.
 - **2026-12-01 order-authority hardening:** applied migration `20261201075200_luna_paper_experiment_authority_guard_v1`; a database trigger now requires an exact RUNNING PAPER experiment and explicit order permission. Direct insert test for the current orphaned OBSERVE runtime was blocked and rolled back; source is tracked in PR #66.
+- **2026-12-01 runtime reconciliation:** marked the unapproved `LUNA-PAPER-LIVE-15M-V15-PILOT` runtime `PAUSED`; preserved its THB 30,000 cash, zero reservations, zero realized P&L, and all existing order/ledger history. The distinct OBSERVE experiment and TopTrader/shadow scheduled jobs remain active.
 - **2026-12-01 repository review:** PR #64 is open/ready for review; PR #63 is open/draft. Neither is merged by this control-center change.
 - **2026-12-01 app review:** Mission Control and Lab AppDeploy apps are deployed; primary Mission Control source embeds Lab. No new hosting or paid service was created.
 - **2026-12-01 centralization:** this document is the single index for the LUNA project, current blockers, guardrails, component links and acceptance criteria.
