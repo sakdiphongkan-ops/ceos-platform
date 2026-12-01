@@ -123,11 +123,21 @@ A follow-up configuration audit on 2026-12-01 found a safety-critical mismatch t
 
 - `luna_strategy_versions` describes `luna-th1h-v1.5.0-qualitygate-research` as **OBSERVE-only** and explicitly says **no order routing**.
 - Its new experiment `LUNA-15M-QUALITYGATE-V15` is `mode=OBSERVE`, with `orders_allowed=false` and `signal_table_writes_allowed=false`; it requires 50 verified bars and a separate strategy audit.
-- The v1.5 strategy binding, however, currently says `execution_mode=paper`, `orders_allowed=true` and `paper_orders_allowed=true`, while `live_execution_allowed=false`.
+- At the first audit, the v1.5 binding contradicted the OBSERVE experiment (`orders_allowed=true`, `paper_orders_allowed=true`). **This was corrected during the 2026-12-01 follow-up:** both binding flags are now `false`; `live_execution_allowed` remains `false`. The existing cycle guard was called once after the change and returned `BLOCKED_STRATEGY_NOT_APPROVED_FOR_PAPER` with `orders_created=false`, `live_orders_created=false`, and `live_fills_created=false`.
 - A separate runtime, `LUNA-PAPER-LIVE-15M-V15-PILOT`, reports `RUNNING` with THB 30,000 simulated cash and a fresh heartbeat, but its two orders are cancelled and there are no fills. A RUNNING runtime heartbeat does not override the OBSERVE experiment's order prohibition.
 - The old v1.4 `LUNA 15m Verified Bid-Ask Paper Run` experiment record says RUNNING, while its associated runtime is PAUSED. This is another experiment-vs-runtime status divergence.
 
-**Required resolution:** declare the canonical v1.5 contract as OBSERVE-only until the 50-bar verified-feed and quality-gate evidence is complete. Keep live locked and do not enable paper order routing merely by trusting the binding flag. If/when a distinct paper-execution experiment is approved, give it a separate explicit experiment identity/protocol, test its risk and order invariants independently, and require a reviewed configuration change. Do not rewrite historical orders, positions, or runtime rows to make statuses agree.
+**Current mitigation:** v1.5 binding order permissions have been set to `false` to match the existing OBSERVE protocol. Post-change verification found two historical cancelled orders, zero queued orders, zero fills, zero v1.5 paper-ledger rows, THB 30,000 cash and zero reserved cash; these were not modified. The cycle guard returned `BLOCKED_STRATEGY_NOT_APPROVED_FOR_PAPER` on a direct test. No real-money orders or broker configuration were involved.
+
+**Remaining hardening:** the cycle function and `luna_guard_paper_live_order_v1` trigger currently check runtime, registry, binding and global controls, but do not independently validate the matching `luna_live_experiments` row's mode/protocol. The current false binding closes the immediate path, but a later accidental change back to `true` could reopen it. Add a source-controlled database guard requiring an exact matching, RUNNING `PAPER` experiment with `paper_only=true` and live execution locked before any new order or fill transition. Preserve legacy rows; do not infer authority from a runtime heartbeat.
+
+If/when a distinct paper-execution experiment is approved, give it a separate explicit experiment identity/protocol, test its risk and order invariants independently, and require a reviewed configuration change. Do not rewrite historical orders, positions, or runtime rows to make statuses agree.
+
+### P0 — The 50-verified-bar prerequisite is not met; there are no shadow decisions
+
+A live-data read at 2026-12-01 14:46 Bangkok found 6,887 persisted 15-minute bars over the rolling ten-day query window across 839 symbols and 20 unique bar-end timestamps. The maximum per-symbol history was 20 bars, the median was 6, and **zero symbols had 50 bars**. Within the v1.5 runtime-linked session there were 3,962 bars across 790 symbols and 11 bar-end timestamps on 2026-12-01. The last-ten-day shadow-decision table contained **zero rows**.
+
+**Required resolution:** continue collecting genuine verified intraday bars through the existing no-cost TopTrader/shadow pipeline and retain their source timestamps/session provenance. Do not reconstruct 15-minute bars from daily candles, backfill made-up trades, reduce the 50-bar history gate, or insert synthetic decisions. The v1.5 OBSERVE experiment remains non-executable until enough real bar history and independent quality-gate evidence exist.
 
 ### P0 — The current generic self-test is not a valid v1.5 intraday acceptance test
 
@@ -210,7 +220,9 @@ The current audit does **not** pass gates 1–4, 7 and 10. Do not describe the b
 
 ## 8. Evidence and change log
 
-- **2026-12-01 production audit:** Supabase project `wigzicwgcsrhdummrbjx`; storage/readiness/runtime/table/cron checks were inspected through connected Supabase tools. No production trading setting was changed.
+- **2026-12-01 production audit:** Supabase project `wigzicwgcsrhdummrbjx`; storage/readiness/runtime/table/cron checks were inspected through connected Supabase tools. Initial audit was read-only.
+- **2026-12-01 follow-up safety repair:** changed only the v1.5 strategy-binding fields `orders_allowed` and `paper_orders_allowed` from `true` to `false` to match the existing OBSERVE experiment. Direct cycle test returned `BLOCKED_STRATEGY_NOT_APPROVED_FOR_PAPER`; the two existing cancelled orders, zero queued orders, zero fills, zero ledger rows, THB 30,000 cash and zero reservation remained unchanged. No raw price or core portfolio/order history was modified.
+- **2026-12-01 intraday evidence:** rolling ten-day window had 20 distinct 15-minute bar timestamps, max 20 bars per symbol (median 6), no symbol with 50 bars and zero shadow-decision rows. The OBSERVE 50-bar gate is not met.
 - **2026-12-01 repository review:** PR #64 is open/ready for review; PR #63 is open/draft. Neither is merged by this control-center change.
 - **2026-12-01 app review:** Mission Control and Lab AppDeploy apps are deployed; primary Mission Control source embeds Lab. No new hosting or paid service was created.
 - **2026-12-01 centralization:** this document is the single index for the LUNA project, current blockers, guardrails, component links and acceptance criteria.
