@@ -245,6 +245,134 @@ async function restoreDay(sessionDate: string) {
   return { session_date: sessionDate, restored_rows: restored, verified: true };
 }
 
+
+const ARCHIVE_BATCH_V2 = "M1_VOLUME_BARS_STALE_V2_20261202";
+
+async function getSourceSignatureV2(sessionDate: string) {
+  const { data, error } = await supabase.rpc("luna_get_m1_volume_archive_source_signature_v2", {
+    p_session_date: sessionDate,
+  });
+  if (error || !data) throw new Error("SOURCE_SIGNATURE_READ_FAILED: " + (error?.message ?? "no data"));
+  return data as { session_date: string; row_count: number; source_md5: string };
+}
+
+async function archiveDayV2(sessionDate: string) {
+  await ensurePrivateBucket();
+  const before = await getSourceSignatureV2(sessionDate);
+  if (Number(before.row_count) <= 0) throw new Error("NO_ROWS_FOR_SESSION_DATE");
+
+  const { raw } = await fetchDayRows(sessionDate);
+  const compressed = await gzip(raw);
+  if (compressed.byteLength > MAX_FILE_BYTES) throw new Error("ARCHIVE_FILE_EXCEEDS_50MB_LIMIT");
+
+  const rawSha = await sha256(raw);
+  const compressedSha = await sha256(compressed);
+  const objectPath = "luna-toptrader-m1-volume-bars-v2/" + sessionDate + ".ndjson.gz";
+
+  const upload = await supabase.storage.from(BUCKET).upload(
+    objectPath,
+    new Blob([compressed], { type: "application/gzip" }),
+    { upsert: true, contentType: "application/gzip", cacheControl: "0" },
+  );
+  if (upload.error) throw new Error("ARCHIVE_UPLOAD_FAILED: " + upload.error.message);
+
+  const downloaded = await supabase.storage.from(BUCKET).download(objectPath);
+  if (downloaded.error || !downloaded.data) {
+    throw new Error("ARCHIVE_READBACK_FAILED: " + (downloaded.error?.message ?? "no object"));
+  }
+  const readbackCompressed = new Uint8Array(await downloaded.data.arrayBuffer());
+  if (await sha256(readbackCompressed) !== compressedSha) throw new Error("ARCHIVE_COMPRESSED_SHA256_MISMATCH");
+
+  const readbackRaw = await gunzip(readbackCompressed);
+  if (await sha256(readbackRaw) !== rawSha) throw new Error("ARCHIVE_RAW_SHA256_MISMATCH");
+
+  const lines = decodeUtf8(readbackRaw).split("\n").filter((line) => line.length > 0);
+  if (lines.length !== Number(before.row_count)) throw new Error("ARCHIVE_READBACK_ROW_COUNT_MISMATCH");
+  for (const line of lines) JSON.parse(line);
+
+  const after = await getSourceSignatureV2(sessionDate);
+  if (Number(after.row_count) !== Number(before.row_count) || after.source_md5 !== before.source_md5) {
+    throw new Error("SOURCE_CHANGED_DURING_ARCHIVE; archive object retained but manifest not committed");
+  }
+
+  const { data: manifest, error: manifestError } = await supabase.rpc(
+    "luna_record_m1_volume_archive_manifest_v2",
+    {
+      p_archive_batch: ARCHIVE_BATCH_V2,
+      p_session_date: sessionDate,
+      p_bucket_id: BUCKET,
+      p_object_path: objectPath,
+      p_row_count: lines.length,
+      p_raw_bytes: readbackRaw.byteLength,
+      p_compressed_bytes: readbackCompressed.byteLength,
+      p_source_md5: before.source_md5,
+      p_raw_sha256: rawSha,
+      p_compressed_sha256: compressedSha,
+    },
+  );
+  if (manifestError) throw new Error("ARCHIVE_MANIFEST_WRITE_FAILED: " + manifestError.message);
+
+  return {
+    archive_batch: ARCHIVE_BATCH_V2,
+    session_date: sessionDate,
+    row_count: lines.length,
+    raw_bytes: readbackRaw.byteLength,
+    compressed_bytes: readbackCompressed.byteLength,
+    source_md5: before.source_md5,
+    raw_sha256: rawSha,
+    compressed_sha256: compressedSha,
+    object_path: objectPath,
+    readback_verified: true,
+    manifest,
+  };
+}
+
+async function restoreDayV2(sessionDate: string) {
+  const { data: manifest, error: manifestError } = await supabase.rpc(
+    "luna_get_m1_volume_archive_manifest_v2",
+    { p_archive_batch: ARCHIVE_BATCH_V2, p_session_date: sessionDate },
+  );
+  if (manifestError || !manifest || manifest.status !== "VERIFIED") {
+    throw new Error("VERIFIED_V2_ARCHIVE_MANIFEST_REQUIRED");
+  }
+
+  const { data: blob, error: downloadError } = await supabase.storage
+    .from(String(manifest.bucket_id))
+    .download(String(manifest.object_path));
+  if (downloadError || !blob) throw new Error("RESTORE_DOWNLOAD_FAILED: " + (downloadError?.message ?? "no object"));
+
+  const compressed = new Uint8Array(await blob.arrayBuffer());
+  if (await sha256(compressed) !== manifest.compressed_sha256) throw new Error("RESTORE_COMPRESSED_SHA256_MISMATCH");
+  const raw = await gunzip(compressed);
+  if (await sha256(raw) !== manifest.raw_sha256) throw new Error("RESTORE_RAW_SHA256_MISMATCH");
+  if (raw.byteLength !== Number(manifest.raw_bytes)) throw new Error("RESTORE_RAW_SIZE_MISMATCH");
+
+  const lines = decodeUtf8(raw).split("\n").filter((line) => line.length > 0);
+  if (lines.length !== Number(manifest.row_count)) throw new Error("RESTORE_ROW_COUNT_MISMATCH");
+
+  let restored = 0;
+  for (let i = 0; i < lines.length; i += 500) {
+    const batch = lines.slice(i, i + 500).map((line) => {
+      const row = JSON.parse(line) as Record<string, unknown>;
+      delete row.session_date;
+      return row;
+    });
+    const { error } = await supabase.from("luna_toptrader_m1_volume_bars").upsert(
+      batch,
+      { onConflict: "symbol,bar_start_utc" },
+    );
+    if (error) throw new Error("RESTORE_UPSERT_FAILED: " + error.message);
+    restored += batch.length;
+  }
+
+  const after = await getSourceSignatureV2(sessionDate);
+  if (Number(after.row_count) !== Number(manifest.row_count) || after.source_md5 !== manifest.source_md5) {
+    throw new Error("RESTORE_SOURCE_SIGNATURE_MISMATCH");
+  }
+
+  return { session_date: sessionDate, restored_rows: restored, verified: true, source_md5: after.source_md5 };
+}
+
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return json({ ok: true });
   if (req.method !== "POST") return json({ ok: false, error: "POST_REQUIRED" }, 405);
@@ -254,6 +382,40 @@ Deno.serve(async (req: Request) => {
   try {
     const body = await req.json();
     const action = String(body?.action ?? "");
+
+    if (action === "list_days_v2") {
+      const { data, error } = await supabase.rpc("luna_list_m1_volume_archive_days_v2");
+      if (error) throw new Error("LIST_DAYS_V2_FAILED: " + error.message);
+      return json({ ok: true, archive_batch: ARCHIVE_BATCH_V2, session_days: data ?? [] });
+    }
+
+    if (action === "archive_day_v2") {
+      const sessionDate = validateDate(body?.session_date);
+      return json({ ok: true, result: await archiveDayV2(sessionDate) });
+    }
+
+    if (action === "archive_all_v2") {
+      await ensurePrivateBucket();
+      const { data, error } = await supabase.rpc("luna_list_m1_volume_archive_days_v2");
+      if (error) throw new Error("LIST_DAYS_V2_FAILED: " + error.message);
+      const days = Array.isArray(data) ? data : [];
+      const results = [];
+      for (const day of days) results.push(await archiveDayV2(validateDate(day.session_date)));
+      return json({ ok: true, archive_batch: ARCHIVE_BATCH_V2, archived_days: results.length, results });
+    }
+
+    if (action === "restore_day_v2") {
+      if (body?.confirm_restore !== true) return json({ ok: false, error: "CONFIRM_RESTORE_REQUIRED" }, 400);
+      const sessionDate = validateDate(body?.session_date);
+      return json({ ok: true, result: await restoreDayV2(sessionDate) });
+    }
+
+    if (action === "prune_after_verified_archive_v2") {
+      if (body?.confirm_prune !== true) return json({ ok: false, error: "CONFIRM_PRUNE_REQUIRED" }, 400);
+      const { data, error } = await supabase.rpc("luna_prune_m1_volume_bars_after_verified_archive_v2");
+      if (error) throw new Error("SAFE_V2_PRUNE_REFUSED: " + error.message);
+      return json({ ok: true, result: data });
+    }
 
     if (action === "list_days") {
       const { data, error } = await supabase.rpc("luna_list_m1_volume_archive_days_v1");
