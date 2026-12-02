@@ -298,6 +298,15 @@ async function restoreMonth(monthEnd: string) {
     rankRestored += Number(data?.restored_rows ?? 0);
   }
 
+  // PostgreSQL NUMERIC values may lose scale when passing through JS Number.
+  // Recompute rank-derived fields from the exact restored factor source rows,
+  // preserving the archived created_at values and PIT-unverified status.
+  const { data: rebuilt, error: rebuildError } = await supabase.rpc(
+    "luna_rebuild_monthly_factor_ranks_v1",
+    { p_dataset_id: DATASET_ID, p_month_end: monthEnd },
+  );
+  if (rebuildError) throw new Error("RESTORE_RANK_PRECISION_REBUILD_FAILED: " + rebuildError.message);
+
   const after = await getSignature(monthEnd);
   if (
     Number(after.factor_row_count) !== Number(manifest.factor_row_count) ||
@@ -306,7 +315,7 @@ async function restoreMonth(monthEnd: string) {
     after.rank_source_md5 !== manifest.rank_source_md5
   ) throw new Error("RESTORE_SOURCE_SIGNATURE_MISMATCH");
 
-  return { month_end: monthEnd, factor_rows_restored: factorRestored, rank_rows_restored: rankRestored, verified: true };
+  return { month_end: monthEnd, factor_rows_restored: factorRestored, rank_rows_restored: rankRestored, rank_precision_rebuild: rebuilt, verified: true };
 }
 
 Deno.serve(async (req: Request) => {
