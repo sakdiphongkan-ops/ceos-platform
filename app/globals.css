@@ -275,6 +275,10 @@ tbody tr:hover,tbody tr.selected-row{background:rgba(121,214,160,.035)}
 .system-status.live_ready{color:#e9c879;background:rgba(228,180,95,.07);border-color:rgba(228,180,95,.18)}
 .system-status.fail{color:#ff9d9d;background:rgba(238,119,119,.07);border-color:rgba(238,119,119,.18)}
 .system-status.loading{color:#bec8c2;background:#151c18;border-color:#2b3730}
+.readiness-status{display:inline-flex;align-items:center;gap:6px;border-radius:999px;padding:7px 9px;font-size:9px;font-weight:900;border:1px solid}
+.readiness-status.paper_ready{color:var(--accent-strong);background:var(--accent-dim);border-color:rgba(121,214,160,.18)}
+.readiness-status.fail{color:#ff9d9d;background:rgba(238,119,119,.07);border-color:rgba(238,119,119,.18)}
+.readiness-status.loading{color:#bec8c2;background:#151c18;border-color:#2b3730}
 .error-banner.compact{margin:12px 0 0}
 .control-grid{display:grid;grid-template-columns:repeat(6,1fr);gap:8px;margin-top:14px}
 .control-stat{border:1px solid rgba(255,255,255,.05);background:#0b100d;border-radius:10px;padding:11px}

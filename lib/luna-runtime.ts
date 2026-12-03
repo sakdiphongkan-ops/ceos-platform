@@ -16,7 +16,7 @@ export const LUNA_PUBLIC_MARKET_STREAM =
   process.env.NEXT_PUBLIC_LUNA_PUBLIC_MARKET_STREAM_URL ??
   "wss://luna-execution-gateway-production.up.railway.app/quotes/public-stream";
 
-export const LUNA_STRATEGY = "luna-th1h-v1.4.0-15m-riskgated";
+export const LUNA_STRATEGY = "luna-th1h-v1.5.0-qualitygate-research";
 export const TIMEFRAME = "15m";
 export const BANGKOK_TZ = "Asia/Bangkok";
 
