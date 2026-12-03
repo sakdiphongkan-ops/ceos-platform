@@ -645,12 +645,17 @@ async function buildFeed() {
 
   const runtimeHeartbeat = paperRuntime?.last_heartbeat ?? paperRuntime?.updated_at ?? null;
   const parsedHeartbeat = runtimeHeartbeat ? Date.parse(runtimeHeartbeat) : NaN;
-  const runtimeHeartbeatAgeMs = Number.isFinite(parsedHeartbeat) ? Math.max(0, Date.now() - parsedHeartbeat) : null;
+  const runtimeHeartbeatAt = Number.isFinite(parsedHeartbeat) ? parsedHeartbeat : null;
+  const runtimeHeartbeatAgeMs = runtimeHeartbeatAt === null ? null : Math.max(0, Date.now() - runtimeHeartbeatAt);
+  // Permit only a small clock-skew tolerance; a materially future-dated heartbeat is not evidence of health.
+  const runtimeHeartbeatTooFarInFuture = runtimeHeartbeatAt !== null && runtimeHeartbeatAt > Date.now() + 2000;
   // The persisted runtime heartbeat is refreshed by the 5-minute pg_cron paper cycle.
   // Allow one missed scheduler interval, but keep market quote freshness independent at 60 seconds.
-  const paperRuntimeFresh = runtimeHeartbeatAgeMs !== null && runtimeHeartbeatAgeMs <= 360000;
+  const paperRuntimeFresh = runtimeHeartbeatAgeMs !== null
+    && !runtimeHeartbeatTooFarInFuture
+    && runtimeHeartbeatAgeMs <= 360000;
   const paperRuntimeDisplayStatus = paperRuntime
-    ? (paperRuntimeFresh ? String(paperRuntime.status ?? "UNKNOWN").toUpperCase() : "STALE_HEARTBEAT")
+    ? (runtimeHeartbeatTooFarInFuture ? "FUTURE_HEARTBEAT" : paperRuntimeFresh ? String(paperRuntime.status ?? "UNKNOWN").toUpperCase() : "STALE_HEARTBEAT")
     : "NO_RUNTIME";
 
   const paperOrderRows = paperOrdersForRuntime.slice(0, 24).map((o: any) => {
@@ -1929,10 +1934,37 @@ function projectView(view: string, body: any) {
     as_of_date: body?.as_of_date ?? null,
   };
   if (view === "runtime_status") {
+    const feedAgeMs = typeof body?.market_feed?.latest_age_ms === "number"
+      ? body.market_feed.latest_age_ms
+      : null;
+    const feedSource = String(body?.market_feed?.latest_source ?? "");
+    const recentVerifiedFeed = feedSource === "TOPTRADER_REALTIME"
+      && feedAgeMs !== null
+      && Number.isFinite(feedAgeMs)
+      && feedAgeMs >= 0
+      && feedAgeMs <= 30000;
+    // The feed projection must include the health object consumed by Mission Control.
+    // "LIVE" here means fresh verified market ingestion; it does not grant order authority.
+    const runtime = body?.runtime ?? {
+      state: recentVerifiedFeed
+        ? "LIVE"
+        : (body?.executor?.status === "MONITORING_MARKET_CLOSED"
+          || !Array.isArray(body?.sessions)
+          || body.sessions.length === 0
+          ? "NO_OPEN_SESSION"
+          : "DEGRADED"),
+      latest_age_ms: feedAgeMs,
+      ticks_30s: recentVerifiedFeed ? 1 : 0,
+      strategy_version: body?.strategy_version ?? STRATEGY,
+      latest_source: feedSource || null,
+      session: Array.isArray(body?.sessions) ? body.sessions[0] ?? null : null,
+      last_heartbeat: body?.executor?.last_heartbeat ?? body?.paper_live?.last_heartbeat ?? null
+    };
     return {
       ...common,
       view,
       status: resolveRuntimeStatus(body),
+      runtime,
       runtime_status: body?.paper_live ?? null,
       paper_live: body?.paper_live ?? null,
       system_readiness: body?.system_readiness ?? null,
@@ -2054,7 +2086,8 @@ Deno.serve(async (req) => {
     return json(projectView(view, body), 200, { "X-LUNA-Cache": cacheStatus, "X-LUNA-View": view });
   } catch (e) {
     const reason = e instanceof Error ? e.message : String(e);
-    if (cache && Date.now() - cache.at < STALE_MAX_MS) {
+    const feedBackedViews = new Set(["dashboard", "feed", "runtime_status", "shadow_status", "latest_control"]);
+    if (feedBackedViews.has(view) && cache && Date.now() - cache.at < STALE_MAX_MS) {
       const staleBody = {
         ...cache.body,
         ok: true,
