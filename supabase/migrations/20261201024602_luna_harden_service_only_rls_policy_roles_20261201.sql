@@ -1,6 +1,7 @@
 DO $migration$
-DECLARE r record;
-DECLARE v_changed integer := 0;
+DECLARE
+  r record;
+  v_changed integer := 0;
 BEGIN
   FOR r IN
     SELECT schemaname, tablename, policyname
