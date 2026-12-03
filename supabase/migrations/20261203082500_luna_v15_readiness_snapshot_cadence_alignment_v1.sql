@@ -16,6 +16,8 @@ DECLARE
   v_source_authorized boolean := false;
   v_min_history_bars integer := 50;
   v_latest_verified_bar timestamptz;
+  v_latest_toptrader_ts timestamptz;
+  v_toptrader_feed_fresh boolean := false;
   v_symbols_with_quality_history integer := 0;
   v_engine_eligible_symbols integer := 0;
   v_blockers text[] := '{}'::text[];
@@ -105,7 +107,27 @@ BEGIN
     v_blockers:=array_append(v_blockers,'STALE_OR_MISSING_ENGINE_SNAPSHOT');
   END IF;
 
-  v_engine_eligible_symbols := coalesce(nullif(v_engine.eligible_symbols,'')::integer,0);
+  -- Snapshot cadence and authoritative feed freshness are independent gates.
+  -- A recent engine snapshot must never mask a TopTrader stream that stopped afterward.
+  IF v_is_v15 THEN
+    SELECT max(nullif(raw->>'trade_datetime','')::timestamptz)
+    INTO v_latest_toptrader_ts
+    FROM public.luna_market_ticks
+    WHERE session_id=v_session_id
+      AND last IS NOT NULL
+      AND source='TOPTRADER_REALTIME'
+      AND nullif(raw->>'trade_datetime','') IS NOT NULL;
+
+    v_toptrader_feed_fresh := v_latest_toptrader_ts IS NOT NULL
+      AND v_latest_toptrader_ts >= now() - interval '2 minutes'
+      AND v_latest_toptrader_ts <= now() + interval '2 seconds';
+
+    IF NOT v_toptrader_feed_fresh THEN
+      v_blockers:=array_append(v_blockers,'STALE_OR_FUTURE_TOPTRADER_FEED');
+    END IF;
+  END IF;
+
+    v_engine_eligible_symbols := coalesce(nullif(v_engine.eligible_symbols,'')::integer,0);
 
   SELECT EXISTS (
     SELECT 1
@@ -215,6 +237,8 @@ BEGIN
     'verified_latest_bar_symbols',coalesce((v_engine.verified_latest_bar_symbols)::integer,0),
     'latest_source',v_engine.latest_source,
     'latest_source_authorized',v_source_authorized,
+    'latest_toptrader_trade_ts',v_latest_toptrader_ts,
+    'toptrader_feed_fresh',v_toptrader_feed_fresh,
     'last_engine_update',v_engine.created_at,
     'latest_verified_bar_end',v_latest_verified_bar,
     'min_history_bars',v_min_history_bars,
