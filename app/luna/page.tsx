@@ -441,7 +441,7 @@ export default function LunaPortfolioPage() {
                 : "DEGRADED";
 
   const runtimeLabel = ({
-    ACTIVE:"SYSTEM ACTIVE · PAPER OBSERVE",
+    ACTIVE:"SYSTEM ACTIVE · OBSERVE ONLY",
     STANDBY:"SYSTEM ONLINE · STANDBY",
     DEGRADED:"SYSTEM DEGRADED",
     OFFLINE:"SYSTEM OFFLINE"
@@ -452,10 +452,10 @@ export default function LunaPortfolioPage() {
     && Number.isFinite(shadow.verified_book_symbols)
     ? Math.max(0, Math.floor(shadow.verified_book_symbols))
     : null;
-  const shadowCoverageUniverse = typeof shadow?.eligible_symbols === "number" && shadow.eligible_symbols > 0
-    ? Math.floor(shadow.eligible_symbols)
-    : 930;
-  const shadowCoveragePercent = shadowCoverageSymbols === null
+  const shadowCoverageUniverse = typeof shadow?.active_universe_symbols === "number" && shadow.active_universe_symbols > 0
+    ? Math.floor(shadow.active_universe_symbols)
+    : null;
+  const shadowCoveragePercent = shadowCoverageSymbols === null || shadowCoverageUniverse === null
     ? null
     : (typeof shadow?.verified_book_coverage_pct === "number" && Number.isFinite(shadow.verified_book_coverage_pct)
         ? shadow.verified_book_coverage_pct
@@ -463,15 +463,16 @@ export default function LunaPortfolioPage() {
   const shadowBarAgeMs = shadow?.latest_bar_end
     ? Date.now() - Date.parse(shadow.latest_bar_end)
     : null;
-  const shadowCoverageDetail = shadowCoverageSymbols === null
-    ? "fresh verified order-book coverage unavailable"
+  const shadowCoverageDetail = shadowCoverageSymbols === null || shadowCoverageUniverse === null
+    ? "active-universe verified-book coverage unavailable"
     : `fresh verified books ${shadowCoverageSymbols}/${shadowCoverageUniverse} (${shadowCoveragePercent}%)${shadowBarAgeMs !== null && Number.isFinite(shadowBarAgeMs) && shadowBarAgeMs >= 0 ? ` · latest 15m bar age ${Math.floor(shadowBarAgeMs / 60000)}m` : ""}`;
-  const shadowBlocked=shadow && (shadow.orders_allowed!==true || (shadow.blockers?.length??0)>0);
+  const observeReady=shadow?.observe_ready===true;
+  const shadowBlocked=!observeReady || (shadow?.blockers?.length??0)>0;
   const runtimeDetail = runtimeState==="ACTIVE"
     ? strategyMismatch
       ? `Server runtime is active and ingesting market data, but the active runtime strategy is ${backendStrategy}; the control panel is scoped to ${LUNA_STRATEGY}. This is a strategy-alignment warning, not an API outage.`
       : shadow
-        ? `Server runtime is active · v1.4 observe engine is calculating candidates (${shadow.buy_candidates??0} BUY / ${shadow.sell_candidates??0} SELL). ${shadowBlocked ? "Order gate remains blocked by readiness." : "Order gate is available."}`
+        ? `Server runtime is active · v1.5 15m observer ${observeReady?"OBSERVE_READY":"BLOCKED"} (${shadow.history_eligible_symbols??0} history-eligible symbols; ${shadow.buy_candidates??0} BUY / ${shadow.sell_candidates??0} SELL candidates). ${shadowBlocked ? "Paper orders remain locked; OBSERVE is not execution authority." : "Observer evidence is available; no order authority is granted."}`
         : `Server runtime is active · fresh backend ticks are arriving every cycle · latest source ${backendRuntime?.latest_source??"unknown"}.`
     : runtimeState==="DEGRADED"
       ? (runtimeStatus?.ok === false || !backendRuntime)
@@ -542,18 +543,20 @@ export default function LunaPortfolioPage() {
         <div className="runtime-banner-copy"><strong>{runtimeDisplayLabel}</strong><span>{runtimeDisplayDetail}</span></div>
         <div className="runtime-banner-meta"><span>API {isConnecting ? "CHECKING" : live ? "CONNECTED" : "UNREACHABLE"}</span><span>BACKEND {backendRuntime?.state??"UNKNOWN"}</span><span>LAST TICK {runtimeAgeMs!=null ? Math.round(runtimeAgeMs)+" ms" : "—"}</span></div>
       </section>
-      <SystemControlRoom strategy={session?.strategy_version ?? LUNA_STRATEGY} asOf={todaySessionDate} />
+      {(session?.strategy_version ?? LUNA_STRATEGY) === LUNA_STRATEGY
+        ? <ObserverControlRoom observer={shadow} asOf={todaySessionDate}/>
+        : <SystemControlRoom strategy={session?.strategy_version ?? LUNA_STRATEGY} asOf={todaySessionDate}/>} 
       <section className="live-operating-strip">
         <div className={`market-phase-cell phase-${marketPhase?.toLowerCase() ?? "syncing"}`}><span>MARKET / SET</span><strong>{marketPhaseLabelText}</strong><small>{clock ? bangkokClock(clock) : "Synchronizing clock"} · {marketPhaseHintText}</small></div>
-        <div><span>EXECUTION MODE</span><strong>{executionMode}</strong><small>{liveExecution ? "live gate open" : "paper only"}</small></div>
+        <div><span>EXECUTION MODE</span><strong>{(session?.strategy_version ?? LUNA_STRATEGY) === LUNA_STRATEGY ? "OBSERVE ONLY" : executionMode}</strong><small>{(session?.strategy_version ?? LUNA_STRATEGY) === LUNA_STRATEGY ? "paper orders disabled · live execution locked" : (liveExecution ? "live gate open" : "paper only")}</small></div>
         <div><span>KILL SWITCH</span><strong>{killSwitchDisplay}</strong><small>{killSwitchDetail}</small></div>
         <div><span>RUNTIME</span><strong>{runtimeShort}</strong><small>{!clock ? "waiting for Bangkok clock" : sessionIsToday ? "today's session detected" : "no open session today"}</small></div>
         <div><span>LIVE ORDER GATE</span><strong>{liveExecution ? "READY" : "LOCKED"}</strong><small>broker bridge status</small></div>
-        <div><span>MARKET FEED</span><strong>{realtimeFresh ? "REALTIME STREAM" : realtimeAgeMs!=null ? "STREAM STALE" : marketFeedLabel}</strong><small>{realtimeFresh ? "public WS · " + marketFeedAge : realtimeAgeMs!=null ? "last UI tick · " + marketFeedAge : marketFeedSource + " · " + marketFeedAge}</small></div><div><span>SHADOW ENGINE</span><strong>{shadow ? `${shadow.buy_candidates??0} BUY · ${shadow.sell_candidates??0} SELL` : "SYNCING"}</strong><small>{shadow?.blockers?.length ? shadow.blockers.join(" · ") : "v1.4 observe · no order"} · {shadowCoverageDetail}</small></div><div className="live-operating-note"><ShieldCheck size={15}/><span>{marketPhase==="ACTIVE" ? "Market session active — backend re-checks phase immediately before every execution." : "Market execution is locked at this phase; stale signals are shown as HOLD until a fresh in-session signal arrives."}</span></div>
+        <div><span>MARKET FEED</span><strong>{realtimeFresh ? "REALTIME STREAM" : realtimeAgeMs!=null ? "STREAM STALE" : marketFeedLabel}</strong><small>{realtimeFresh ? "public WS · " + marketFeedAge : realtimeAgeMs!=null ? "last UI tick · " + marketFeedAge : marketFeedSource + " · " + marketFeedAge}</small></div><div><span>SHADOW ENGINE</span><strong>{shadow ? `${shadow.buy_candidates??0} BUY · ${shadow.sell_candidates??0} SELL` : "SYNCING"}</strong><small>{shadow?.blockers?.length ? shadow.blockers.join(" · ") : "v1.5 OBSERVE · paper locked"} · {shadowCoverageDetail}</small></div><div className="live-operating-note"><ShieldCheck size={15}/><span>{marketPhase==="ACTIVE" ? "Market session active — backend re-checks phase immediately before every execution." : "Market execution is locked at this phase; stale signals are shown as HOLD until a fresh in-session signal arrives."}</span></div>
       </section>
       <AgentDecisionPanel shadow={shadow} generatedAt={shadowStatus?.generated_at}/>
       {error&&<div className="error-banner"><span>{error}</span><button onClick={load}>Retry</button></div>}
-      <section className="summary-grid"><Metric label="Market ticks" value={String(sessionTicks.length)} sub="Latest session feed"/><Metric label="Shadow BUY" value={String(shadow?.buy_candidates??0)} sub="v1.4 candidates"/><Metric label="Shadow SELL" value={String(shadow?.sell_candidates??0)} sub="v1.4 candidates"/><Metric label="Signals" value={String(sessionSignals.length)} sub="Execution signals"/><Metric label="Orders" value={String(sessionOrders.length)} sub="Recorded this session"/>
+      <section className="summary-grid"><Metric label="Market ticks" value={String(sessionTicks.length)} sub="Latest session feed"/><Metric label="Shadow BUY" value={String(shadow?.buy_candidates??0)} sub="v1.5 observe candidates"/><Metric label="Shadow SELL" value={String(shadow?.sell_candidates??0)} sub="v1.5 observe candidates"/><Metric label="Signals" value={String(sessionSignals.length)} sub="Execution signals"/><Metric label="Orders" value={String(sessionOrders.length)} sub="Recorded this session"/>
         <Metric label="Total Equity" value={hasVerifiedPortfolioSnapshot ? `฿${money(equity)}` : "—"} sub={hasVerifiedPortfolioSnapshot ? `Initial ฿${money(initial)}` : "Awaiting verified portfolio snapshot"} positive={hasVerifiedPortfolioSnapshot ? equity>=initial : undefined}/>
         <Metric label="Market Value" value={hasMarketValue ? `฿${money(marketValue)}` : "—"} sub={hasMarketValue ? `${liveMarketValue!==null?"Fresh verified marks":"Verified portfolio snapshot"} · ${exposure!==null?exposure.toFixed(1)+"% exposure":"exposure unavailable"}` : "Awaiting verified positions / snapshot"}/>
         <Metric label="Cash" value={sessionSnapshot?.cash!=null ? `฿${money(cash)}` : "—"} sub={sessionSnapshot?.cash!=null ? "Verified snapshot cash" : "Awaiting verified portfolio snapshot"}/>
@@ -613,16 +616,17 @@ function AgentDecisionPanel({shadow,generatedAt}:{shadow:NonNullable<ShadowStatu
   const lastEvaluated=generatedAt && Number.isFinite(Date.parse(generatedAt))
     ? new Date(generatedAt).toLocaleTimeString("en-GB",{hour12:false})
     : "—";
-  const verified=shadow?.orders_allowed===true && blockers.length===0;
+  const verified=shadow?.observe_ready===true && blockers.length===0;
+  const ordersLocked=shadow?.orders_allowed!==true;
   return <section className="agent-reasoning-card" aria-labelledby="agent-reasoning-title">
     <div className="agent-reasoning-head">
       <div>
-        <div className="section-label">LUNA AGENT · DECISION TRACE</div>
+        <div className="section-label">LUNA v1.5 · DECISION TRACE</div>
         <h3 id="agent-reasoning-title">What the engine evaluated</h3>
         <p>Candidate reasoning from the existing shadow-status API. A candidate is not an order or a fill.</p>
       </div>
       <div className={"agent-cycle-status "+(verified?"verified":"blocked")}>
-        <CircleDot size={12}/>{verified?"GATES CLEAR":"OBSERVE / BLOCKED"}
+        <CircleDot size={12}/>{verified?"OBSERVE READY · ORDER LOCKED":"OBSERVE / BLOCKED"}
       </div>
     </div>
     <div className="agent-reasoning-meta">
@@ -632,14 +636,15 @@ function AgentDecisionPanel({shadow,generatedAt}:{shadow:NonNullable<ShadowStatu
       <span><small>Orders permitted</small><strong>{shadow?.orders_allowed===true?"YES":"NO / UNKNOWN"}</strong></span>
     </div>
     {blockers.length>0&&<div className="agent-blockers"><strong>Blocking reasons</strong><span>{blockers.join(" · ")}</span></div>}
+    {ordersLocked&&<div className="agent-blockers"><strong>Execution permission</strong><span>Paper orders are disabled in OBSERVE mode; live execution is locked. A candidate is not an order or a fill.</span></div>}
     <div className="agent-decision-list">
       {decisions.slice(0,5).map((decision,index)=>{
         const action=String(decision.candidate_action??"UNKNOWN").toUpperCase();
-        const actionClass=action==="BUY"?"buy":action==="SELL"?"sell":"hold";
+        const actionClass=action==="BUY"||action==="BUY_CANDIDATE"?"buy":action==="SELL"||action==="SELL_CANDIDATE"?"sell":"hold";
         return <details className="agent-decision" key={decision.symbol+"-"+decision.bar_end+"-"+index}>
           <summary>
             <span className="agent-decision-symbol">{decision.symbol}</span>
-            <span className={"agent-action "+actionClass}>{action}</span>
+            <span className={"agent-action "+actionClass}>{action.replace("_CANDIDATE","")}</span>
             <span className="agent-decision-time">{decision.bar_end&&Number.isFinite(Date.parse(decision.bar_end))?new Date(decision.bar_end).toLocaleTimeString("en-GB",{hour12:false}):"time unavailable"}</span>
             <span className="agent-expand">View reasoning</span>
           </summary>
@@ -647,10 +652,14 @@ function AgentDecisionPanel({shadow,generatedAt}:{shadow:NonNullable<ShadowStatu
             <p>{decision.reason||"No decision explanation was recorded by the backend."}</p>
             <div className="agent-factor-grid">
               <span><small>Close</small><strong>{Number.isFinite(Number(decision.close))?Number(decision.close).toFixed(2):"—"}</strong></span>
-              <span><small>EMA 5</small><strong>{Number.isFinite(Number(decision.ema5))?Number(decision.ema5).toFixed(3):"—"}</strong></span>
+              <span><small>EMA 8</small><strong>{Number.isFinite(Number(decision.ema8))?Number(decision.ema8).toFixed(3):"—"}</strong></span>
               <span><small>EMA 20</small><strong>{Number.isFinite(Number(decision.ema20))?Number(decision.ema20).toFixed(3):"—"}</strong></span>
-              <span><small>Momentum</small><strong>{Number.isFinite(Number(decision.momentum_1))?Number(decision.momentum_1).toFixed(4):"—"}</strong></span>
-              <span><small>Bars evaluated</small><strong>{decision.bar_count??"—"}</strong></span>
+              <span><small>EMA 50</small><strong>{Number.isFinite(Number(decision.ema50))?Number(decision.ema50).toFixed(3):"—"}</strong></span>
+              <span><small>Momentum 4</small><strong>{Number.isFinite(Number(decision.momentum_4))?(Number(decision.momentum_4)*100).toFixed(2)+"%":"—"}</strong></span>
+              <span><small>Momentum 16</small><strong>{Number.isFinite(Number(decision.momentum_16))?(Number(decision.momentum_16)*100).toFixed(2)+"%":"—"}</strong></span>
+              <span><small>ATR 14</small><strong>{Number.isFinite(Number(decision.atr14_pct))?(Number(decision.atr14_pct)*100).toFixed(2)+"%":"—"}</strong></span>
+              <span><small>Quality score</small><strong>{Number.isFinite(Number(decision.quality_score))?Number(decision.quality_score).toFixed(3):"—"}</strong></span>
+              <span><small>Verified bars</small><strong>{decision.bar_count??"—"}</strong></span>
               <span><small>Feed verified</small><strong>{decision.feed_verified===true?"YES":decision.feed_verified===false?"NO":"UNKNOWN"}</strong></span>
               <span><small>Execution book</small><strong>{decision.verified_book===true?"VERIFIED":decision.verified_book===false?"UNVERIFIED":"UNKNOWN"}</strong></span>
               <span><small>Execution state</small><strong>{decision.execution_blocked===true?"BLOCKED":decision.execution_blocked===false?"NOT BLOCKED":"UNKNOWN"}</strong></span>
@@ -764,6 +773,67 @@ function SystemControlRoom({strategy,asOf}:{strategy:string;asOf:string}) {
           <div><span>Live orders</span><strong>{audit.live_orders_created?"YES":"NO"}</strong></div>
         </div>
         <div className="audit-note">Snapshot-backed · {audit.month_closed?"closed month":"current month locked"}</div>
+      </div>
+    </div>
+  </section>;
+}
+
+function ObserverControlRoom({observer,asOf}:{observer:NonNullable<ShadowStatus["shadow"]>|undefined;asOf:string}) {
+  const observeReady=observer?.observe_ready===true;
+  const blockers=observer?.blockers??[];
+  const universe=observer?.active_universe_symbols??null;
+  const currentBookSymbols=observer?.verified_book_symbols??null;
+  // Paper coverage is evaluated on the exact signal bar, not only recent quotes.
+  const bookSymbols=observer?.verified_latest_bar_symbols??currentBookSymbols;
+  const coverage=universe!==null&&universe>0&&bookSymbols!==null
+    ? bookSymbols/universe*100
+    : null;
+  const coverageReady=coverage!==null&&coverage>=80;
+  const historyEligible=observer?.history_eligible_symbols??0;
+  const historySymbols=observer?.symbols_with_quality_gate_history??0;
+  const minimumBars=observer?.min_history_bars??50;
+
+  return <section className="control-room-card">
+    <div className="control-room-head">
+      <div>
+        <div className="section-label">LUNA v1.5 · INTRADAY OBSERVER</div>
+        <div className="control-room-title">15-minute Quality Gate</div>
+        <div className="control-room-sub">As of {asOf} · verified TopTrader bars only · OBSERVE mode does not authorize orders</div>
+      </div>
+      <div className="control-room-actions">
+        <span className={`system-status ${observeReady?"pass":"blocked"}`}><CircleDot size={11}/>{observeReady?"OBSERVE READY":"OBSERVE BLOCKED"}</span>
+      </div>
+    </div>
+
+    <div className="control-grid">
+      <div className="control-stat"><span>50-BAR HISTORY</span><strong>{historyEligible}</strong><small>{historySymbols} symbols have at least {minimumBars} verified bars in the rolling 10-day window</small></div>
+      <div className="control-stat"><span>ACTIVE UNIVERSE</span><strong>{universe??"—"}</strong><small>SET + mai · active symbols only</small></div>
+      <div className="control-stat"><span>LATEST BAR BOOKS</span><strong>{bookSymbols??"—"}</strong><small>{coverage===null?"Coverage unavailable":coverage.toFixed(2)+"% of active universe"}</small></div>
+      <div className="control-stat"><span>BUY CANDIDATES</span><strong>{observer?.buy_candidates??0}</strong><small>Research candidate · not an order</small></div>
+      <div className="control-stat"><span>SELL CANDIDATES</span><strong>{observer?.sell_candidates??0}</strong><small>Research candidate · not an order</small></div>
+      <div className="control-stat"><span>MINIMUM BARS</span><strong>{minimumBars}</strong><small>15-minute verified TopTrader bars per symbol</small></div>
+    </div>
+
+    <div className="control-columns">
+      <div className="control-panel">
+        <div className="mini-title"><ShieldCheck size={15}/> Readiness gates</div>
+        <div className="gate-list">
+          <div className="gate-row"><span>v1.5 OBSERVE quality gate</span><GateBadge pass={observeReady}/></div>
+          <div className="gate-row"><span>Paper order authority</span><span className="status-badge blocked">LOCKED</span></div>
+          <div className="gate-row"><span>80% active-universe book coverage</span><GateBadge pass={coverageReady}/></div>
+          <div className="gate-row"><span>Live broker execution</span><span className="status-badge blocked">LOCKED</span></div>
+          {blockers.map((blocker)=><div className="gate-row" key={blocker}><span>{blocker.replaceAll("_"," ")}</span><GateBadge pass={false}/></div>)}
+        </div>
+      </div>
+      <div className="control-panel">
+        <div className="mini-title"><History size={15}/> Execution permission</div>
+        <div className="audit-kpis">
+          <div><span>OBSERVE READY</span><strong>{observeReady?"YES":"NO"}</strong></div>
+          <div><span>PAPER READY</span><strong>NO</strong></div>
+          <div><span>ORDERS ALLOWED</span><strong>NO</strong></div>
+          <div><span>LIVE ALLOWED</span><strong>NO</strong></div>
+        </div>
+        <div className="audit-note">OBSERVE_READY is not PAPER_READY. Database rejects Paper Orders until verified-book coverage reaches at least 80% of active SET/mai and a separate PAPER-authority experiment is approved.</div>
       </div>
     </div>
   </section>;
