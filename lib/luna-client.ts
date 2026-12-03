@@ -36,8 +36,14 @@ export type ShadowDecision = {
   bar_end: string;
   close?: number | null;
   ema5?: number | null;
+  ema8?: number | null;
   ema20?: number | null;
+  ema50?: number | null;
   momentum_1?: number | null;
+  momentum_4?: number | null;
+  momentum_16?: number | null;
+  atr14_pct?: number | null;
+  quality_score?: number | null;
   bar_count?: number | null;
   candidate_action: string;
   verified_book: boolean | null;
@@ -54,6 +60,15 @@ export type ShadowStatus = {
     strategy_version?: string;
     latest_bar_end?: string | null;
     eligible_symbols?: number;
+    active_universe_symbols?: number;
+    history_eligible_symbols?: number;
+    symbols_with_quality_gate_history?: number;
+    min_history_bars?: number;
+    verified_latest_bar_symbols?: number;
+    observe_ready?: boolean;
+    observer_readiness_status?: string;
+    paper_ready?: boolean;
+    live_execution_allowed?: boolean;
     buy_candidates?: number;
     sell_candidates?: number;
     orders_allowed?: boolean;
@@ -304,6 +319,22 @@ export async function fetchShadowStatus(asOf: string): Promise<ShadowStatus> {
     generated_at?: string;
     strategy_version?: string;
     status?: string;
+    observer_readiness?: {
+      promotion_status?: string;
+      strategy_version?: string;
+      eligible_symbols?: number;
+      symbols_with_quality_gate_history?: number;
+      min_history_bars?: number;
+      verified_latest_bar_symbols?: number;
+      buy_candidates?: number;
+      sell_candidates?: number;
+      latest_verified_bar_end?: string | null;
+      latest_source?: string | null;
+      blockers?: string[];
+      paper_ready?: boolean;
+      orders_allowed?: boolean;
+      live_execution_allowed?: boolean;
+    } | null;
     signal_state?: {
       status?: string;
       buy_candidates_today?: number;
@@ -324,65 +355,93 @@ export async function fetchShadowStatus(asOf: string): Promise<ShadowStatus> {
     universe_coverage?: { active_universe?: number } | null;
     error?: { message?: string };
   };
-  type ReadinessPayload = {
-    ok?: boolean;
-    status?: string;
-    blockers?: string[];
-    generated_at?: string;
-    error?: { message?: string };
-  };
 
-  // The deployed API returns flat signal_state/decision_audit fields. Normalize that
-  // real response to the nested UI contract rather than treating the valid payload
-  // as an empty shadow object.
-  const [raw, readiness] = await Promise.all([
-    fetchJson<ShadowApiPayload>(
-      buildLunaApiUrl("shadow_status", { strategy: LUNA_STRATEGY, as_of: asOf }),
-    ),
-    fetchJson<ReadinessPayload>(
-      buildLunaApiUrl("latest_control", { strategy: LUNA_STRATEGY }),
-    ).catch((error) => ({
-      ok: false,
-      status: "READINESS_UNAVAILABLE",
-      blockers: [error instanceof Error ? error.message : "EXECUTION_READINESS_UNAVAILABLE"],
-    })),
-  ]);
+  // v1.5 has an independent 15m OBSERVE readiness contract. Do not use the
+  // legacy monthly latest_control self-test to infer observer readiness or order authority.
+  const raw = await fetchJson<ShadowApiPayload>(
+    buildLunaApiUrl("shadow_status", { strategy: LUNA_STRATEGY, as_of: asOf }),
+  );
 
   if (raw.ok !== true) {
-    return { ok: false, generated_at: raw.generated_at, error: raw.error ?? { message: "SHADOW_STATUS_UNAVAILABLE" } };
+    return {
+      ok: false,
+      generated_at: raw.generated_at,
+      error: raw.error ?? { message: "SHADOW_STATUS_UNAVAILABLE" },
+    };
   }
 
+  const observer = raw.observer_readiness ?? null;
+  const observerBlockers = Array.isArray(observer?.blockers)
+    ? observer!.blockers!
+    : ["OBSERVER_READINESS_UNAVAILABLE"];
+  const observeReady =
+    observer?.promotion_status === "OBSERVE_READY" &&
+    observerBlockers.length === 0;
   const signalState = raw.signal_state ?? {};
   const marketFeed = raw.market_feed ?? {};
   const coverage = raw.universe_coverage ?? {};
-  const readinessBlockers = Array.isArray(readiness.blockers) ? readiness.blockers : [];
-  const ordersAllowed = readiness.ok === true && readiness.status === "READY_FOR_PAPER_ONLY" && readinessBlockers.length === 0;
-  const blockers = ordersAllowed ? [] : (readinessBlockers.length ? readinessBlockers : ["EXECUTION_READINESS_UNAVAILABLE"]);
+
   const decisions: ShadowDecision[] = (Array.isArray(raw.decision_audit) ? raw.decision_audit : []).map((row) => ({
     symbol: String(row.symbol ?? ""),
     bar_end: String(row.bar_end ?? raw.latest_bar_end ?? ""),
+    close: typeof row.close === "number" ? row.close : null,
     candidate_action: String(row.candidate_action ?? "UNKNOWN"),
+    ema8: typeof row.ema8 === "number" ? row.ema8 : null,
+    ema20: typeof row.ema20 === "number" ? row.ema20 : null,
+    ema50: typeof row.ema50 === "number" ? row.ema50 : null,
+    momentum_4: typeof row.momentum_4 === "number" ? row.momentum_4 : null,
+    momentum_16: typeof row.momentum_16 === "number" ? row.momentum_16 : null,
+    atr14_pct: typeof row.atr14_pct === "number" ? row.atr14_pct : null,
+    quality_score: typeof row.quality_score === "number" ? row.quality_score : null,
+    bar_count: typeof row.bar_count === "number" ? row.bar_count : null,
     verified_book: typeof row.verified_book === "boolean" ? row.verified_book : null,
     feed_verified: typeof row.feed_verified === "boolean" ? row.feed_verified : null,
     execution_blocked: typeof row.execution_blocked === "boolean" ? row.execution_blocked : null,
     reason: typeof row.reason === "string" ? row.reason : null,
   })).filter((row) => row.symbol.length > 0);
 
+  const activeUniverse = typeof coverage.active_universe === "number"
+    ? coverage.active_universe
+    : undefined;
+
   return {
     ok: true,
     generated_at: raw.generated_at,
     shadow: {
-      state: ordersAllowed ? "READY_FOR_PAPER_ONLY" : String(readiness.status ?? raw.status ?? signalState.status ?? "BLOCKED"),
-      strategy_version: raw.strategy_version ?? LUNA_STRATEGY,
-      latest_bar_end: raw.latest_bar_end ?? signalState.latest_bar_end ?? decisions[0]?.bar_end ?? null,
-      eligible_symbols: typeof coverage.active_universe === "number" ? coverage.active_universe : undefined,
-      buy_candidates: typeof signalState.buy_candidates_today === "number" ? signalState.buy_candidates_today : 0,
-      sell_candidates: typeof signalState.sell_candidates_today === "number" ? signalState.sell_candidates_today : 0,
-      orders_allowed: ordersAllowed,
-      blockers,
-      latest_source: marketFeed.latest_source ?? null,
-      verified_book_symbols: typeof marketFeed.verified_book_symbols === "number" ? marketFeed.verified_book_symbols : undefined,
-      verified_book_coverage_pct: typeof marketFeed.verified_book_coverage_pct === "number" ? marketFeed.verified_book_coverage_pct : undefined,
+      state: observer?.promotion_status ?? raw.status ?? signalState.status ?? "OBSERVER_READINESS_UNAVAILABLE",
+      strategy_version: observer?.strategy_version ?? raw.strategy_version ?? LUNA_STRATEGY,
+      latest_bar_end: observer?.latest_verified_bar_end ?? raw.latest_bar_end ?? signalState.latest_bar_end ?? decisions[0]?.bar_end ?? null,
+      // eligible_symbols retains the active-universe denominator for existing UI consumers.
+      eligible_symbols: activeUniverse,
+      active_universe_symbols: activeUniverse,
+      history_eligible_symbols: typeof observer?.eligible_symbols === "number" ? observer.eligible_symbols : undefined,
+      symbols_with_quality_gate_history: typeof observer?.symbols_with_quality_gate_history === "number"
+        ? observer.symbols_with_quality_gate_history
+        : undefined,
+      min_history_bars: typeof observer?.min_history_bars === "number" ? observer.min_history_bars : 50,
+      verified_latest_bar_symbols: typeof observer?.verified_latest_bar_symbols === "number"
+        ? observer.verified_latest_bar_symbols
+        : undefined,
+      observe_ready: observeReady,
+      observer_readiness_status: observer?.promotion_status ?? "OBSERVER_READINESS_UNAVAILABLE",
+      paper_ready: false,
+      live_execution_allowed: false,
+      buy_candidates: typeof observer?.buy_candidates === "number"
+        ? observer.buy_candidates
+        : (typeof signalState.buy_candidates_today === "number" ? signalState.buy_candidates_today : 0),
+      sell_candidates: typeof observer?.sell_candidates === "number"
+        ? observer.sell_candidates
+        : (typeof signalState.sell_candidates_today === "number" ? signalState.sell_candidates_today : 0),
+      // The API's v1.5 path is OBSERVE-only; readiness must never turn into order authority.
+      orders_allowed: false,
+      blockers: observerBlockers,
+      latest_source: observer?.latest_source ?? marketFeed.latest_source ?? null,
+      verified_book_symbols: typeof marketFeed.verified_book_symbols === "number"
+        ? marketFeed.verified_book_symbols
+        : undefined,
+      verified_book_coverage_pct: typeof marketFeed.verified_book_coverage_pct === "number"
+        ? marketFeed.verified_book_coverage_pct
+        : undefined,
       decisions,
     },
   };
