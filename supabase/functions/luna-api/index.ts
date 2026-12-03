@@ -470,7 +470,7 @@ async function buildFeed() {
     fetchTopTrader(),
     supabase
       .from("luna_shadow_15m_decisions")
-      .select("session_id,symbol,bar_end,candidate_action,feed_verified,verified_book,execution_blocked,reason", { count: "exact" })
+      .select("session_id,symbol,bar_end,candidate_action,ema8,ema20,ema50,momentum_4,momentum_16,atr14_pct,quality_score,bar_count,feed_verified,verified_book,execution_blocked,reason", { count: "exact" })
       .eq("strategy_version", STRATEGY)
       .order("bar_end", { ascending: false })
       .limit(1000)
@@ -1038,7 +1038,16 @@ async function buildFeed() {
     decision_audit: latestBarDecisions.slice(0, 100).map((d: any) => ({
       symbol: d.symbol,
       bar_end: d.bar_end,
+      close: d.close == null ? null : Number(d.close),
       candidate_action: d.candidate_action,
+      ema8: d.ema8 == null ? null : Number(d.ema8),
+      ema20: d.ema20 == null ? null : Number(d.ema20),
+      ema50: d.ema50 == null ? null : Number(d.ema50),
+      momentum_4: d.momentum_4 == null ? null : Number(d.momentum_4),
+      momentum_16: d.momentum_16 == null ? null : Number(d.momentum_16),
+      atr14_pct: d.atr14_pct == null ? null : Number(d.atr14_pct),
+      quality_score: d.quality_score == null ? null : Number(d.quality_score),
+      bar_count: Number(d.bar_count ?? 0),
       execution_blocked: Boolean(d.execution_blocked),
       feed_verified: Boolean(d.feed_verified),
       verified_book: Boolean(d.verified_book),
