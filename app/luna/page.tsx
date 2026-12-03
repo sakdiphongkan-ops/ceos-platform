@@ -621,7 +621,7 @@ function AgentDecisionPanel({shadow,generatedAt}:{shadow:NonNullable<ShadowStatu
   return <section className="agent-reasoning-card" aria-labelledby="agent-reasoning-title">
     <div className="agent-reasoning-head">
       <div>
-        <div className="section-label">LUNA AGENT · DECISION TRACE</div>
+        <div className="section-label">LUNA v1.5 · DECISION TRACE</div>
         <h3 id="agent-reasoning-title">What the engine evaluated</h3>
         <p>Candidate reasoning from the existing shadow-status API. A candidate is not an order or a fill.</p>
       </div>
@@ -640,11 +640,11 @@ function AgentDecisionPanel({shadow,generatedAt}:{shadow:NonNullable<ShadowStatu
     <div className="agent-decision-list">
       {decisions.slice(0,5).map((decision,index)=>{
         const action=String(decision.candidate_action??"UNKNOWN").toUpperCase();
-        const actionClass=action==="BUY"?"buy":action==="SELL"?"sell":"hold";
+        const actionClass=action==="BUY"||action==="BUY_CANDIDATE"?"buy":action==="SELL"||action==="SELL_CANDIDATE"?"sell":"hold";
         return <details className="agent-decision" key={decision.symbol+"-"+decision.bar_end+"-"+index}>
           <summary>
             <span className="agent-decision-symbol">{decision.symbol}</span>
-            <span className={"agent-action "+actionClass}>{action}</span>
+            <span className={"agent-action "+actionClass}>{action.replace("_CANDIDATE","")}</span>
             <span className="agent-decision-time">{decision.bar_end&&Number.isFinite(Date.parse(decision.bar_end))?new Date(decision.bar_end).toLocaleTimeString("en-GB",{hour12:false}):"time unavailable"}</span>
             <span className="agent-expand">View reasoning</span>
           </summary>
@@ -652,10 +652,14 @@ function AgentDecisionPanel({shadow,generatedAt}:{shadow:NonNullable<ShadowStatu
             <p>{decision.reason||"No decision explanation was recorded by the backend."}</p>
             <div className="agent-factor-grid">
               <span><small>Close</small><strong>{Number.isFinite(Number(decision.close))?Number(decision.close).toFixed(2):"—"}</strong></span>
-              <span><small>EMA 5</small><strong>{Number.isFinite(Number(decision.ema5))?Number(decision.ema5).toFixed(3):"—"}</strong></span>
+              <span><small>EMA 8</small><strong>{Number.isFinite(Number(decision.ema8))?Number(decision.ema8).toFixed(3):"—"}</strong></span>
               <span><small>EMA 20</small><strong>{Number.isFinite(Number(decision.ema20))?Number(decision.ema20).toFixed(3):"—"}</strong></span>
-              <span><small>Momentum</small><strong>{Number.isFinite(Number(decision.momentum_1))?Number(decision.momentum_1).toFixed(4):"—"}</strong></span>
-              <span><small>Bars evaluated</small><strong>{decision.bar_count??"—"}</strong></span>
+              <span><small>EMA 50</small><strong>{Number.isFinite(Number(decision.ema50))?Number(decision.ema50).toFixed(3):"—"}</strong></span>
+              <span><small>Momentum 4</small><strong>{Number.isFinite(Number(decision.momentum_4))?(Number(decision.momentum_4)*100).toFixed(2)+"%":"—"}</strong></span>
+              <span><small>Momentum 16</small><strong>{Number.isFinite(Number(decision.momentum_16))?(Number(decision.momentum_16)*100).toFixed(2)+"%":"—"}</strong></span>
+              <span><small>ATR 14</small><strong>{Number.isFinite(Number(decision.atr14_pct))?(Number(decision.atr14_pct)*100).toFixed(2)+"%":"—"}</strong></span>
+              <span><small>Quality score</small><strong>{Number.isFinite(Number(decision.quality_score))?Number(decision.quality_score).toFixed(3):"—"}</strong></span>
+              <span><small>Verified bars</small><strong>{decision.bar_count??"—"}</strong></span>
               <span><small>Feed verified</small><strong>{decision.feed_verified===true?"YES":decision.feed_verified===false?"NO":"UNKNOWN"}</strong></span>
               <span><small>Execution book</small><strong>{decision.verified_book===true?"VERIFIED":decision.verified_book===false?"UNVERIFIED":"UNKNOWN"}</strong></span>
               <span><small>Execution state</small><strong>{decision.execution_blocked===true?"BLOCKED":decision.execution_blocked===false?"NOT BLOCKED":"UNKNOWN"}</strong></span>
