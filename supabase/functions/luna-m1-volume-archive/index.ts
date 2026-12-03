@@ -282,25 +282,37 @@ async function archiveDayV2(sessionDate: string) {
       Number(before.row_count) === Number(existingManifest.row_count) &&
       before.source_md5 === existingManifest.source_md5;
 
-    if (sourceIsAbsent || sourceStillMatches) {
-      return {
-        archive_batch: ARCHIVE_BATCH_V2,
-        session_date: sessionDate,
-        row_count: Number(existingManifest.row_count),
-        source_md5: existingManifest.source_md5,
-        raw_sha256: existingManifest.raw_sha256,
-        compressed_sha256: existingManifest.compressed_sha256,
-        object_path: existingManifest.object_path,
-        readback_verified: true,
-        already_verified: true,
-        source_present: !sourceIsAbsent,
-        manifest: existingManifest,
-      };
+    if (!sourceIsAbsent && !sourceStillMatches) {
+      throw new Error(
+        "VERIFIED_ARCHIVE_IMMUTABLE_SOURCE_CHANGED: refusing to overwrite the existing archive",
+      );
     }
 
-    throw new Error(
-      "VERIFIED_ARCHIVE_IMMUTABLE_SOURCE_CHANGED: refusing to overwrite the existing archive",
+    // A VERIFIED manifest is only a historical statement. Re-download and
+    // re-hash the object now before claiming current readback verification.
+    const objectVerification = await verifyAllArchiveObjectsV2();
+    const verifiedDay = objectVerification.verified_days.find(
+      (item) => item.session_date === sessionDate,
     );
+    if (!verifiedDay) {
+      throw new Error("EXISTING_VERIFIED_ARCHIVE_OBJECT_NOT_READ_BACK:" + sessionDate);
+    }
+
+    return {
+      archive_batch: ARCHIVE_BATCH_V2,
+      session_date: sessionDate,
+      row_count: Number(existingManifest.row_count),
+      source_md5: existingManifest.source_md5,
+      raw_sha256: existingManifest.raw_sha256,
+      compressed_sha256: existingManifest.compressed_sha256,
+      object_path: existingManifest.object_path,
+      readback_verified: true,
+      readback_verified_at: new Date().toISOString(),
+      verified_manifests_read_back: objectVerification.manifests_verified,
+      already_verified: true,
+      source_present: !sourceIsAbsent,
+      manifest: existingManifest,
+    };
   }
 
   if (existingManifest && Object.keys(existingManifest).length > 0) {
