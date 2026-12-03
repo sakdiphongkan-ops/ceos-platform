@@ -371,7 +371,9 @@ export async function fetchShadowStatus(asOf: string): Promise<ShadowStatus> {
   }
 
   const observer = raw.observer_readiness ?? null;
-  const observerBlockers = Array.isArray(observer?.blockers) ? observer!.blockers! : [];
+  const observerBlockers = Array.isArray(observer?.blockers)
+    ? observer!.blockers!
+    : ["OBSERVER_READINESS_UNAVAILABLE"];
   const observeReady =
     observer?.promotion_status === "OBSERVE_READY" &&
     observerBlockers.length === 0;
