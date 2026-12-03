@@ -36,8 +36,14 @@ export type ShadowDecision = {
   bar_end: string;
   close?: number | null;
   ema5?: number | null;
+  ema8?: number | null;
   ema20?: number | null;
+  ema50?: number | null;
   momentum_1?: number | null;
+  momentum_4?: number | null;
+  momentum_16?: number | null;
+  atr14_pct?: number | null;
+  quality_score?: number | null;
   bar_count?: number | null;
   candidate_action: string;
   verified_book: boolean | null;
