@@ -817,7 +817,7 @@ body [tabindex]:focus-visible {
 .luna-shell .agent-decision summary::-webkit-details-marker{display:none}
 .luna-shell .agent-decision-symbol{font-size:13px;font-weight:800}
 .luna-shell .agent-action{padding:4px 7px;border-radius:6px;font-size:10px;font-weight:800;text-align:center}
-.luna-shell .agent-action.buy{color:#557b57;background:#edf4eb}
+.luna-shell .agent-action.buy{color:#4d704d;background:#edf4eb}
 .luna-shell .agent-action.sell{color:#a15f5b;background:#f8eeed}
 .luna-shell .agent-action.hold{color:#8b774f;background:#f6f1e6}
 .luna-shell .agent-decision-time,.luna-shell .agent-expand{color:var(--muted,#73796f);font-size:11px}
