@@ -782,10 +782,12 @@ function ObserverControlRoom({observer,asOf}:{observer:NonNullable<ShadowStatus[
   const observeReady=observer?.observe_ready===true;
   const blockers=observer?.blockers??[];
   const universe=observer?.active_universe_symbols??null;
-  const bookSymbols=observer?.verified_book_symbols??null;
-  const coverage=typeof observer?.verified_book_coverage_pct==="number"
-    ? observer.verified_book_coverage_pct
-    : (universe!==null&&universe>0&&bookSymbols!==null?bookSymbols/universe*100:null);
+  const currentBookSymbols=observer?.verified_book_symbols??null;
+  // Paper coverage is evaluated on the exact signal bar, not only recent quotes.
+  const bookSymbols=observer?.verified_latest_bar_symbols??currentBookSymbols;
+  const coverage=universe!==null&&universe>0&&bookSymbols!==null
+    ? bookSymbols/universe*100
+    : null;
   const coverageReady=coverage!==null&&coverage>=80;
   const historyEligible=observer?.history_eligible_symbols??0;
   const historySymbols=observer?.symbols_with_quality_gate_history??0;
@@ -806,7 +808,7 @@ function ObserverControlRoom({observer,asOf}:{observer:NonNullable<ShadowStatus[
     <div className="control-grid">
       <div className="control-stat"><span>50-BAR HISTORY</span><strong>{historyEligible}</strong><small>{historySymbols} symbols have at least {minimumBars} verified bars in the rolling 10-day window</small></div>
       <div className="control-stat"><span>ACTIVE UNIVERSE</span><strong>{universe??"—"}</strong><small>SET + mai · active symbols only</small></div>
-      <div className="control-stat"><span>VERIFIED BOOKS</span><strong>{bookSymbols??"—"}</strong><small>{coverage===null?"Coverage unavailable":coverage.toFixed(2)+"% of active universe"}</small></div>
+      <div className="control-stat"><span>LATEST BAR BOOKS</span><strong>{bookSymbols??"—"}</strong><small>{coverage===null?"Coverage unavailable":coverage.toFixed(2)+"% of active universe"}</small></div>
       <div className="control-stat"><span>BUY CANDIDATES</span><strong>{observer?.buy_candidates??0}</strong><small>Research candidate · not an order</small></div>
       <div className="control-stat"><span>SELL CANDIDATES</span><strong>{observer?.sell_candidates??0}</strong><small>Research candidate · not an order</small></div>
       <div className="control-stat"><span>MINIMUM BARS</span><strong>{minimumBars}</strong><small>15-minute verified TopTrader bars per symbol</small></div>
