@@ -305,3 +305,13 @@ test("LUNA dashboard does not report false market/API states before hydration or
   assert.ok(page.includes('API {isConnecting ? "CHECKING" : live ? "CONNECTED" : "UNREACHABLE"}'));
   assert.ok(page.includes('!clock ? "waiting for Bangkok clock" : sessionIsToday'));
 });
+
+
+test("LUNA v1.5 snapshot TTL follows the 15-minute cron cadence without weakening TopTrader feed freshness", () => {
+  const snapshotGuard = read("supabase/migrations/20261203082500_luna_v15_readiness_snapshot_cadence_alignment_v1.sql");
+  const engineFreshness = read("supabase/migrations/20261203071000_luna_v15_toptrader_freshness_and_no_action_refresh_v2.sql");
+  assert.match(snapshotGuard, /v_engine\.created_at < now\(\) - interval '17 minutes'/);
+  assert.match(snapshotGuard, /v_engine\.created_at > now\(\) \+ interval '2 seconds'/);
+  assert.match(engineFreshness, /v_latest_ts < now\(\) - interval '2 minutes'/);
+  assert.match(engineFreshness, /v_latest_ts > now\(\) \+ interval '2 seconds'/);
+});
