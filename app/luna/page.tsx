@@ -552,11 +552,11 @@ export default function LunaPortfolioPage() {
         <div><span>KILL SWITCH</span><strong>{killSwitchDisplay}</strong><small>{killSwitchDetail}</small></div>
         <div><span>RUNTIME</span><strong>{runtimeShort}</strong><small>{!clock ? "waiting for Bangkok clock" : sessionIsToday ? "today's session detected" : "no open session today"}</small></div>
         <div><span>LIVE ORDER GATE</span><strong>{liveExecution ? "READY" : "LOCKED"}</strong><small>broker bridge status</small></div>
-        <div><span>MARKET FEED</span><strong>{realtimeFresh ? "REALTIME STREAM" : realtimeAgeMs!=null ? "STREAM STALE" : marketFeedLabel}</strong><small>{realtimeFresh ? "public WS · " + marketFeedAge : realtimeAgeMs!=null ? "last UI tick · " + marketFeedAge : marketFeedSource + " · " + marketFeedAge}</small></div><div><span>SHADOW ENGINE</span><strong>{shadow ? `${shadow.buy_candidates??0} BUY · ${shadow.sell_candidates??0} SELL` : "SYNCING"}</strong><small>{shadow?.blockers?.length ? shadow.blockers.join(" · ") : "v1.4 observe · no order"} · {shadowCoverageDetail}</small></div><div className="live-operating-note"><ShieldCheck size={15}/><span>{marketPhase==="ACTIVE" ? "Market session active — backend re-checks phase immediately before every execution." : "Market execution is locked at this phase; stale signals are shown as HOLD until a fresh in-session signal arrives."}</span></div>
+        <div><span>MARKET FEED</span><strong>{realtimeFresh ? "REALTIME STREAM" : realtimeAgeMs!=null ? "STREAM STALE" : marketFeedLabel}</strong><small>{realtimeFresh ? "public WS · " + marketFeedAge : realtimeAgeMs!=null ? "last UI tick · " + marketFeedAge : marketFeedSource + " · " + marketFeedAge}</small></div><div><span>SHADOW ENGINE</span><strong>{shadow ? `${shadow.buy_candidates??0} BUY · ${shadow.sell_candidates??0} SELL` : "SYNCING"}</strong><small>{shadow?.blockers?.length ? shadow.blockers.join(" · ") : "v1.5 OBSERVE · paper locked"} · {shadowCoverageDetail}</small></div><div className="live-operating-note"><ShieldCheck size={15}/><span>{marketPhase==="ACTIVE" ? "Market session active — backend re-checks phase immediately before every execution." : "Market execution is locked at this phase; stale signals are shown as HOLD until a fresh in-session signal arrives."}</span></div>
       </section>
       <AgentDecisionPanel shadow={shadow} generatedAt={shadowStatus?.generated_at}/>
       {error&&<div className="error-banner"><span>{error}</span><button onClick={load}>Retry</button></div>}
-      <section className="summary-grid"><Metric label="Market ticks" value={String(sessionTicks.length)} sub="Latest session feed"/><Metric label="Shadow BUY" value={String(shadow?.buy_candidates??0)} sub="v1.5 observe candidates"/><Metric label="Shadow SELL" value={String(shadow?.sell_candidates??0)} sub="v1.4 candidates"/><Metric label="Signals" value={String(sessionSignals.length)} sub="Execution signals"/><Metric label="Orders" value={String(sessionOrders.length)} sub="Recorded this session"/>
+      <section className="summary-grid"><Metric label="Market ticks" value={String(sessionTicks.length)} sub="Latest session feed"/><Metric label="Shadow BUY" value={String(shadow?.buy_candidates??0)} sub="v1.5 observe candidates"/><Metric label="Shadow SELL" value={String(shadow?.sell_candidates??0)} sub="v1.5 observe candidates"/><Metric label="Signals" value={String(sessionSignals.length)} sub="Execution signals"/><Metric label="Orders" value={String(sessionOrders.length)} sub="Recorded this session"/>
         <Metric label="Total Equity" value={hasVerifiedPortfolioSnapshot ? `฿${money(equity)}` : "—"} sub={hasVerifiedPortfolioSnapshot ? `Initial ฿${money(initial)}` : "Awaiting verified portfolio snapshot"} positive={hasVerifiedPortfolioSnapshot ? equity>=initial : undefined}/>
         <Metric label="Market Value" value={hasMarketValue ? `฿${money(marketValue)}` : "—"} sub={hasMarketValue ? `${liveMarketValue!==null?"Fresh verified marks":"Verified portfolio snapshot"} · ${exposure!==null?exposure.toFixed(1)+"% exposure":"exposure unavailable"}` : "Awaiting verified positions / snapshot"}/>
         <Metric label="Cash" value={sessionSnapshot?.cash!=null ? `฿${money(cash)}` : "—"} sub={sessionSnapshot?.cash!=null ? "Verified snapshot cash" : "Awaiting verified portfolio snapshot"}/>
@@ -616,7 +616,8 @@ function AgentDecisionPanel({shadow,generatedAt}:{shadow:NonNullable<ShadowStatu
   const lastEvaluated=generatedAt && Number.isFinite(Date.parse(generatedAt))
     ? new Date(generatedAt).toLocaleTimeString("en-GB",{hour12:false})
     : "—";
-  const verified=shadow?.orders_allowed===true && blockers.length===0;
+  const verified=shadow?.observe_ready===true && blockers.length===0;
+  const ordersLocked=shadow?.orders_allowed!==true;
   return <section className="agent-reasoning-card" aria-labelledby="agent-reasoning-title">
     <div className="agent-reasoning-head">
       <div>
@@ -625,7 +626,7 @@ function AgentDecisionPanel({shadow,generatedAt}:{shadow:NonNullable<ShadowStatu
         <p>Candidate reasoning from the existing shadow-status API. A candidate is not an order or a fill.</p>
       </div>
       <div className={"agent-cycle-status "+(verified?"verified":"blocked")}>
-        <CircleDot size={12}/>{verified?"GATES CLEAR":"OBSERVE / BLOCKED"}
+        <CircleDot size={12}/>{verified?"OBSERVE READY · ORDER LOCKED":"OBSERVE / BLOCKED"}
       </div>
     </div>
     <div className="agent-reasoning-meta">
@@ -635,6 +636,7 @@ function AgentDecisionPanel({shadow,generatedAt}:{shadow:NonNullable<ShadowStatu
       <span><small>Orders permitted</small><strong>{shadow?.orders_allowed===true?"YES":"NO / UNKNOWN"}</strong></span>
     </div>
     {blockers.length>0&&<div className="agent-blockers"><strong>Blocking reasons</strong><span>{blockers.join(" · ")}</span></div>}
+    {ordersLocked&&<div className="agent-blockers"><strong>Execution permission</strong><span>Paper orders are disabled in OBSERVE mode; live execution is locked. A candidate is not an order or a fill.</span></div>}
     <div className="agent-decision-list">
       {decisions.slice(0,5).map((decision,index)=>{
         const action=String(decision.candidate_action??"UNKNOWN").toUpperCase();
