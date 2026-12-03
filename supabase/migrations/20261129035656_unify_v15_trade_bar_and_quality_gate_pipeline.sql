@@ -365,4 +365,20 @@ end;
 $function$;
 
 -- Disable the separate v1.5 materializer; the combined scheduler now owns bar-to-decision sequencing.
-SELECT cron.unschedule(25);
+-- Remove only a stale standalone materializer job. Never assume pg_cron IDs
+-- are stable across deployments, and never remove the authoritative combined scheduler.
+DO $luna_v15_remove_legacy_materializer$
+DECLARE
+  v_job_id bigint;
+BEGIN
+  FOR v_job_id IN
+    SELECT jobid
+    FROM cron.job
+    WHERE command ILIKE '%luna_materialize_15m_shadow_decisions%'
+      AND command NOT ILIKE '%luna_run_15m_shadow_scheduler%'
+      AND jobname <> 'luna-15m-shadow-every-minute-v2'
+  LOOP
+    PERFORM cron.unschedule(v_job_id);
+  END LOOP;
+END;
+$luna_v15_remove_legacy_materializer$;
