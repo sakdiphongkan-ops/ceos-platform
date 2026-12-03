@@ -291,6 +291,31 @@ test("LUNA shadow API payload uses the v1.5 observer contract and real active-un
   assert.match(page, /Paper orders remain locked/);
 });
 
+test("LUNA runtime_status exposes honest runtime health and rejects future heartbeats", () => {
+  const api = read("supabase/functions/luna-api/index.ts");
+  assert.match(api, /const runtime = body\?\.runtime \?\? \{/);
+  assert.match(api, /recentVerifiedFeed/);
+  assert.match(api, /ticks_30s: recentVerifiedFeed \? 1 : 0/);
+  assert.match(api, /runtime,\s*runtime_status: body\?\.paper_live/);
+  assert.match(api, /runtimeHeartbeatAt > Date\.now\(\) \+ 2000/);
+  assert.match(api, /!runtimeHeartbeatTooFarInFuture/);
+  assert.match(api, /FUTURE_HEARTBEAT/);
+});
+
+test("LUNA stale cache fallback is restricted to feed-backed views", () => {
+  const api = read("supabase/functions/luna-api/index.ts");
+  assert.match(api, /const feedBackedViews = new Set\(\["dashboard", "feed", "runtime_status", "shadow_status", "latest_control"\]\)/);
+  assert.match(api, /feedBackedViews\.has\(view\) && cache/);
+  assert.doesNotMatch(api, /if \(cache && Date\.now\(\) - cache\.at < STALE_MAX_MS\)/);
+});
+
+test("LUNA v1.5 OBSERVE mode suppresses global LIVE execution indicators", () => {
+  const page = read("app/luna/page.tsx");
+  assert.match(page, /const isV15Observer=\(session\?\.strategy_version \?\? LUNA_STRATEGY\)===LUNA_STRATEGY/);
+  assert.match(page, /const liveExecution=!isV15Observer && executionMode==="LIVE" && !killSwitch && armed/);
+  assert.match(page, /"OBSERVE ONLY \/ ORDERS LOCKED"/);
+});
+
 test("LUNA v1.5 decision trace treats BUY_CANDIDATE and SELL_CANDIDATE as research candidates", () => {
   const api = read("supabase/functions/luna-api/index.ts");
   const page = read("app/luna/page.tsx");
