@@ -1,6 +1,5 @@
--- Follow-up to the v1.5 review: refresh already-NO_ACTION rows on every
--- recomputation, and require current TopTrader trade timestamps rather than
--- allowing another market source to mask a stale authoritative feed.
+-- Refresh existing NO_ACTION decision rows when late data is recomputed,
+-- and fail closed unless the authoritative TopTrader feed itself is fresh.
 
 CREATE OR REPLACE FUNCTION public.luna_materialize_15m_qualitygate_v1(p_session_id uuid, p_bar_end timestamp with time zone)
  RETURNS jsonb
@@ -267,8 +266,7 @@ begin
     'orders_allowed',false
   );
 end;
-$function$
-
+$function$;
 
 CREATE OR REPLACE FUNCTION public.luna_run_15m_shadow_cycle_v2(p_session_id uuid DEFAULT NULL::uuid, p_trade_date date DEFAULT CURRENT_DATE)
  RETURNS jsonb
@@ -326,9 +324,8 @@ BEGIN
     RETURN jsonb_build_object('ok',false,'status','NO_SHADOW_EXPERIMENT');
   END IF;
 
-  -- The v1.5 bar builder and quality gate require authoritative TopTrader
-  -- trade timestamps. A fresh REST/display quote from another source must not
-  -- make an old TopTrader stream look healthy.
+  -- Require the authoritative TopTrader trade stream to be fresh. A current
+  -- quote from another display source cannot make an old TopTrader stream healthy.
   SELECT max(nullif(raw->>'trade_datetime','')::timestamptz)
     INTO v_latest_ts
   FROM public.luna_market_ticks
@@ -619,8 +616,7 @@ BEGIN
     'live_execution_allowed',false
   );
 END;
-$function$
-
+$function$;
 
 DO $luna_v15_remove_legacy_materializer$
 DECLARE v_job_id bigint;
