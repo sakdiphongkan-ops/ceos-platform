@@ -1,6 +1,5 @@
--- Close review findings for the v1.5 authoritative observer:
--- refresh same-cutoff ENGINE_SNAPSHOT after late-tick recomputation, and
--- explicitly restrict the verified market batch ingestion SECURITY DEFINER RPC.
+-- Refresh the v1.5 same-cutoff snapshot after late-tick recomputation.
+-- Explicitly retain server-only access for the verified market ingest RPC.
 
 CREATE OR REPLACE FUNCTION public.luna_run_15m_shadow_cycle_v2(p_session_id uuid DEFAULT NULL::uuid, p_trade_date date DEFAULT CURRENT_DATE)
  RETURNS jsonb
@@ -292,9 +291,7 @@ BEGIN
     );
   END IF;
 
-  -- The event_hash is stable per cutoff. A late tick can revise OHLC and decisions
-  -- after the first run, so refresh the existing snapshot instead of leaving stale
-  -- eligibility/candidate counts for the readiness API.
+  -- Refresh this cutoff's snapshot when late data changes the bar or decisions.
   UPDATE public.luna_live_experiment_events
   SET ts=v_cutoff,
       severity=CASE WHEN cardinality(v_blockers)>0 THEN 'WARN' ELSE 'INFO' END,
@@ -346,7 +343,7 @@ BEGIN
   );
 END;
 $function$
-
+;
 
 REVOKE ALL ON FUNCTION public.luna_ingest_verified_market_batch(text,timestamp with time zone,text,boolean,jsonb)
   FROM PUBLIC, anon, authenticated;
