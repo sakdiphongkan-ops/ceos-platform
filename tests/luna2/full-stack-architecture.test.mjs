@@ -312,6 +312,12 @@ test("LUNA v1.5 snapshot TTL follows the 15-minute cron cadence without weakenin
   const engineFreshness = read("supabase/migrations/20261203071000_luna_v15_toptrader_freshness_and_no_action_refresh_v2.sql");
   assert.match(snapshotGuard, /v_engine\.created_at < now\(\) - interval '17 minutes'/);
   assert.match(snapshotGuard, /v_engine\.created_at > now\(\) \+ interval '2 seconds'/);
+  assert.match(snapshotGuard, /FROM public\.luna_market_ticks/);
+  assert.match(snapshotGuard, /raw->>'trade_datetime'/);
+  assert.match(snapshotGuard, /v_latest_toptrader_ts >= now\(\) - interval '2 minutes'/);
+  assert.match(snapshotGuard, /v_latest_toptrader_ts <= now\(\) \+ interval '2 seconds'/);
+  assert.match(snapshotGuard, /STALE_OR_FUTURE_TOPTRADER_FEED/);
+  assert.match(snapshotGuard, /'toptrader_feed_fresh',v_toptrader_feed_fresh/);
   assert.match(engineFreshness, /v_latest_ts < now\(\) - interval '2 minutes'/);
   assert.match(engineFreshness, /v_latest_ts > now\(\) \+ interval '2 seconds'/);
 });
