@@ -396,7 +396,9 @@ export default function LunaPortfolioPage() {
   const executionMode=String(feed?.execution_control?.execution_mode??session?.mode??"paper").toUpperCase();
   const killSwitch=Boolean(feed?.execution_control?.kill_switch??false);
   const armed=Boolean(feed?.execution_control?.armed??false);
-  const liveExecution=executionMode==="LIVE" && !killSwitch && armed;
+  const isV15Observer=(session?.strategy_version ?? LUNA_STRATEGY)===LUNA_STRATEGY;
+  // v1.5 is an OBSERVE-only strategy; global LIVE controls can never grant it broker authority.
+  const liveExecution=!isV15Observer && executionMode==="LIVE" && !killSwitch && armed;
   const marketFeed=feed?.market_feed??{
     status:"NO_TICKS",verified_realtime:false,public_fallback:false,latest_source:null,latest_age_ms:null,sources:[]
   };
@@ -502,11 +504,13 @@ export default function LunaPortfolioPage() {
     : runtimeDetail;
   const safetyBadge=!feed
     ? "SAFETY LOCKED"
-    : liveExecution
-      ? "LIVE EXECUTION"
-      : killSwitch
-        ? "PAPER EXECUTION / KILL SWITCH ON"
-        : "PAPER EXECUTION / LIVE ORDER LOCKED";
+    : isV15Observer
+      ? "OBSERVE ONLY / ORDERS LOCKED"
+      : liveExecution
+        ? "LIVE EXECUTION"
+        : killSwitch
+          ? "PAPER EXECUTION / KILL SWITCH ON"
+          : "PAPER EXECUTION / LIVE ORDER LOCKED";
   const killSwitchDisplay=feed ? (killSwitch ? "ON" : "OFF") : "LOCKED";
   const killSwitchDetail=feed ? (armed ? "armed" : "disarmed") : "awaiting backend";
 
