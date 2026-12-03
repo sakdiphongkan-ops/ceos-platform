@@ -376,7 +376,7 @@ BEGIN
     FROM cron.job
     WHERE command ILIKE '%luna_materialize_15m_shadow_decisions%'
       AND command NOT ILIKE '%luna_run_15m_shadow_scheduler%'
-      AND jobname <> 'luna-15m-shadow-every-minute-v2'
+      AND jobname IS DISTINCT FROM 'luna-15m-shadow-every-minute-v2'
   LOOP
     PERFORM cron.unschedule(v_job_id);
   END LOOP;
