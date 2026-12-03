@@ -271,10 +271,10 @@ test("Pricing shows a clear unavailable state instead of inert checkout buttons"
   await expect(page.getByText("Plan information only · checkout not available")).toBeVisible();
 });
 
-test("Self-test reports unavailable when the control API fails", async ({ page }) => {
-  await page.clock.install({ time: new Date("2026-10-30T03:15:00.000Z") });
+test("Observer readiness fails closed when the observer contract is unavailable", async ({ page }) => {
+  await page.clock.install({ time: new Date("2026-12-03T08:15:00.000Z") });
   const feed = {
-    ok: true, generated_at: "2026-10-30T03:15:00.000Z", sessions: [], ticks: [], signals: [],
+    ok: true, generated_at: "2026-12-03T08:15:00.000Z", sessions: [], ticks: [], signals: [],
     snapshots: [], orders: [], fills: [], positions: [], execution_control: null,
     counts: {}, errors: [], market_feed: { status: "NO_TICKS", verified_realtime: false, public_fallback: false, latest_source: null, latest_age_ms: null, sources: [] },
   };
@@ -286,9 +286,20 @@ test("Self-test reports unavailable when the control API fails", async ({ page }
     } else if (view === "runtime_status") {
       await route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ ok: false, error: { message: "RUNTIME_STATUS_UNAVAILABLE" } }) });
     } else if (view === "shadow_status") {
-      await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ok: true, generated_at: "2026-10-30T03:15:00.000Z", signal_state: {}, decision_audit: [], market_feed: {}, universe_coverage: {} }) });
-    } else if (view === "latest_control") {
-      await route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ ok: false, error: "CONTROL_API_UNAVAILABLE" }) });
+      // A valid legacy shadow payload without the v1.5 observer contract must not be promoted.
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          ok: true,
+          generated_at: "2026-12-03T08:15:00.000Z",
+          strategy_version: "luna-th1h-v1.5.0-qualitygate-research",
+          signal_state: { buy_candidates_today: 4, sell_candidates_today: 2 },
+          decision_audit: [],
+          market_feed: {},
+          universe_coverage: { active_universe: 929 },
+        }),
+      });
     } else {
       await route.fulfill({ status: 404, contentType: "application/json", body: JSON.stringify({ ok: false }) });
     }
@@ -298,13 +309,13 @@ test("Self-test reports unavailable when the control API fails", async ({ page }
   });
 
   await page.goto("/luna", { waitUntil: "domcontentloaded" });
-  await expect(page.locator(".system-status")).toContainText("UNAVAILABLE");
-  await expect(page.locator(".runtime-banner")).toContainText("SYSTEM DEGRADED");
-  await expect(page.locator(".runtime-banner")).toContainText("backend runtime health is unavailable");
-  await expect(page.locator(".control-stat").filter({ hasText: "SELF-TEST" })).toContainText("ไม่สามารถยืนยันผล self-test ได้");
-  await expect(page.locator(".gate-list")).toContainText("Self-test unavailable");
+  await expect(page.locator(".system-status")).toContainText("OBSERVE BLOCKED");
+  await expect(page.locator(".gate-list")).toContainText("OBSERVER READINESS UNAVAILABLE");
+  await expect(page.locator(".gate-list")).toContainText("Paper order authority");
+  await expect(page.locator(".gate-list")).toContainText("LOCKED");
+  await expect(page.locator(".audit-kpis")).toContainText("ORDERS ALLOWED");
+  await expect(page.locator(".audit-kpis")).toContainText("NO");
 });
-
 
 test("Evidence audit keeps absent verification flags as UNKNOWN", async ({ page }) => {
   await page.route("**/functions/v1/luna-api**", async route => {
@@ -341,10 +352,10 @@ test("Evidence audit keeps absent verification flags as UNKNOWN", async ({ page 
   await expect(page.getByText("Execution: UNKNOWN")).toBeVisible();
 });
 
-test("A reported PASS cannot override a missing self-test check list", async ({ page }) => {
-  await page.clock.install({ time: new Date("2026-10-30T03:15:00.000Z") });
+test("A legacy PASS cannot override missing v1.5 observer readiness", async ({ page }) => {
+  await page.clock.install({ time: new Date("2026-12-03T08:15:00.000Z") });
   const feed = {
-    ok: true, generated_at: "2026-10-30T03:15:00.000Z", sessions: [], ticks: [], signals: [],
+    ok: true, generated_at: "2026-12-03T08:15:00.000Z", sessions: [], ticks: [], signals: [],
     snapshots: [], orders: [], fills: [], positions: [], execution_control: null,
     counts: {}, errors: [], market_feed: { status: "NO_TICKS", verified_realtime: false, public_fallback: false, latest_source: null, latest_age_ms: null, sources: [] },
   };
@@ -356,8 +367,20 @@ test("A reported PASS cannot override a missing self-test check list", async ({ 
     } else if (view === "runtime_status") {
       await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ok: true, runtime: { state: "NO_OPEN_SESSION", session: null } }) });
     } else if (view === "shadow_status") {
-      await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ok: true, signal_state: {}, decision_audit: [], market_feed: {}, universe_coverage: {} }) });
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          ok: true,
+          generated_at: "2026-12-03T08:15:00.000Z",
+          signal_state: { buy_candidates_today: 12, sell_candidates_today: 7 },
+          decision_audit: [],
+          market_feed: {},
+          universe_coverage: { active_universe: 929 },
+        }),
+      });
     } else if (view === "latest_control") {
+      // An obsolete monthly self-test response must not grant v1.5 OBSERVE or order authority.
       await route.fulfill({
         status: 200,
         contentType: "application/json",
@@ -370,12 +393,15 @@ test("A reported PASS cannot override a missing self-test check list", async ({ 
   await page.route("**/api/luna/market-bars**", async route => {
     await route.fulfill({ status: 401, contentType: "application/json", body: JSON.stringify({ ok: false, error: "AUTHENTICATION_REQUIRED" }) });
   });
-  await page.goto("/luna", { waitUntil: "domcontentloaded" });
-  await expect(page.locator(".system-status")).toContainText("UNAVAILABLE");
-  await expect(page.locator(".control-stat").filter({ hasText: "SELF-TEST" })).toContainText("ไม่สามารถยืนยันผล self-test ได้");
-  await expect(page.locator(".gate-list")).toContainText("Backend did not return self-test checks");
-});
 
+  await page.goto("/luna", { waitUntil: "domcontentloaded" });
+  await expect(page.locator(".system-status")).toContainText("OBSERVE BLOCKED");
+  await expect(page.locator(".gate-list")).toContainText("OBSERVER READINESS UNAVAILABLE");
+  await expect(page.locator(".gate-list")).toContainText("Paper order authority");
+  await expect(page.locator(".gate-list")).toContainText("LOCKED");
+  await expect(page.locator(".audit-kpis")).toContainText("ORDERS ALLOWED");
+  await expect(page.locator(".audit-kpis")).toContainText("NO");
+});
 
 test("Release readiness does not hard-code stale deployment or authentication claims", async ({ page }) => {
   await page.goto("/luna/release", { waitUntil: "domcontentloaded" });

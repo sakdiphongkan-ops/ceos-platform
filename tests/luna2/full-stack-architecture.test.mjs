@@ -271,20 +271,64 @@ test("LUNA mobile tables are keyboard-scrollable and table headers meet WCAG AA 
   assert.match(css, /color:#616d62;\s*background:#f0eee6;/);
 });
 
-test("LUNA shadow API payload is normalized and verified market coverage is visible", () => {
+test("LUNA shadow API payload uses the v1.5 observer contract and real active-universe coverage", () => {
+  const runtime = read("lib/luna-runtime.ts");
   const client = read("lib/luna-client.ts");
   const page = read("app/luna/page.tsx");
-  assert.match(client, /real response to the nested UI contract/);
-  assert.match(client, /raw\.signal_state/);
-  assert.match(client, /raw\.decision_audit/);
-  assert.match(client, /buildLunaApiUrl\("latest_control"/);
+  const api = read("supabase/functions/luna-api/index.ts");
+  assert.match(runtime, /LUNA_STRATEGY = "luna-th1h-v1\.5\.0-qualitygate-research"/);
+  assert.match(api, /observer_readiness: strategyReadiness/);
+  assert.match(api, /promotion_status: strategyReadiness\.promotion_status/);
+  assert.match(client, /raw\.observer_readiness/);
+  assert.match(client, /history_eligible_symbols/);
+  assert.match(client, /orders_allowed: false/);
+  assert.match(client, /paper_ready: false/);
   assert.match(client, /verified_book_symbols/);
-  assert.match(client, /EXECUTION_READINESS_UNAVAILABLE/);
-  assert.match(page, /verified_book_symbols/);
+  assert.match(page, /ObserverControlRoom observer=\{shadow\}/);
+  assert.match(page, /active_universe_symbols/);
   assert.match(page, /shadowCoverageSymbols \/ shadowCoverageUniverse \* 100/);
-  assert.match(page, /fresh verified books/);
-  assert.match(page, /latest 15m bar age/);
-  assert.match(page, /shadowCoverageDetail/);
+  assert.match(page, /80% active-universe book coverage/);
+  assert.match(page, /Paper orders remain locked/);
+});
+
+test("LUNA runtime_status exposes honest runtime health and rejects future heartbeats", () => {
+  const api = read("supabase/functions/luna-api/index.ts");
+  assert.match(api, /const runtime = body\?\.runtime \?\? \{/);
+  assert.match(api, /recentVerifiedFeed/);
+  assert.match(api, /ticks_30s: recentVerifiedFeed \? 1 : 0/);
+  assert.match(api, /runtime,\s*runtime_status: body\?\.paper_live/);
+  assert.match(api, /runtimeHeartbeatAt > Date\.now\(\) \+ 2000/);
+  assert.match(api, /!runtimeHeartbeatTooFarInFuture/);
+  assert.match(api, /FUTURE_HEARTBEAT/);
+});
+
+test("LUNA stale cache fallback is restricted to feed-backed views", () => {
+  const api = read("supabase/functions/luna-api/index.ts");
+  assert.match(api, /const feedBackedViews = new Set\(\["dashboard", "feed", "runtime_status", "shadow_status", "latest_control"\]\)/);
+  assert.match(api, /feedBackedViews\.has\(view\) && cache/);
+  assert.doesNotMatch(api, /if \(cache && Date\.now\(\) - cache\.at < STALE_MAX_MS\)/);
+});
+
+test("LUNA v1.5 OBSERVE mode suppresses global LIVE execution indicators", () => {
+  const page = read("app/luna/page.tsx");
+  assert.match(page, /const isV15Observer=\(session\?\.strategy_version \?\? LUNA_STRATEGY\)===LUNA_STRATEGY/);
+  assert.match(page, /const liveExecution=!isV15Observer && executionMode==="LIVE" && !killSwitch && armed/);
+  assert.match(page, /"OBSERVE ONLY \/ ORDERS LOCKED"/);
+});
+
+test("LUNA v1.5 decision trace treats BUY_CANDIDATE and SELL_CANDIDATE as research candidates", () => {
+  const api = read("supabase/functions/luna-api/index.ts");
+  const page = read("app/luna/page.tsx");
+  assert.match(api, /ema8,ema20,ema50,momentum_4,momentum_16,atr14_pct,quality_score,bar_count/);
+  assert.match(api, /quality_score: d\.quality_score/);
+  assert.match(page, /action==="BUY_CANDIDATE"/);
+  assert.match(page, /action==="SELL_CANDIDATE"/);
+  assert.match(page, /EMA 8/);
+  assert.match(page, /EMA 50/);
+  assert.match(page, /Momentum 4/);
+  assert.match(page, /Momentum 16/);
+  assert.match(page, /ATR 14/);
+  assert.match(page, /OBSERVE READY · ORDER LOCKED/);
 });
 
 test("LUNA UI market-phase mirror keeps the afternoon pre-open locked until 14:30", () => {
