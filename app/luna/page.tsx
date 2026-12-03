@@ -548,7 +548,7 @@ export default function LunaPortfolioPage() {
         : <SystemControlRoom strategy={session?.strategy_version ?? LUNA_STRATEGY} asOf={todaySessionDate}/>} 
       <section className="live-operating-strip">
         <div className={`market-phase-cell phase-${marketPhase?.toLowerCase() ?? "syncing"}`}><span>MARKET / SET</span><strong>{marketPhaseLabelText}</strong><small>{clock ? bangkokClock(clock) : "Synchronizing clock"} · {marketPhaseHintText}</small></div>
-        <div><span>EXECUTION MODE</span><strong>{executionMode}</strong><small>{liveExecution ? "live gate open" : "observe only · paper locked"}</small></div>
+        <div><span>EXECUTION MODE</span><strong>{(session?.strategy_version ?? LUNA_STRATEGY) === LUNA_STRATEGY ? "OBSERVE ONLY" : executionMode}</strong><small>{(session?.strategy_version ?? LUNA_STRATEGY) === LUNA_STRATEGY ? "paper orders disabled · live execution locked" : (liveExecution ? "live gate open" : "paper only")}</small></div>
         <div><span>KILL SWITCH</span><strong>{killSwitchDisplay}</strong><small>{killSwitchDetail}</small></div>
         <div><span>RUNTIME</span><strong>{runtimeShort}</strong><small>{!clock ? "waiting for Bangkok clock" : sessionIsToday ? "today's session detected" : "no open session today"}</small></div>
         <div><span>LIVE ORDER GATE</span><strong>{liveExecution ? "READY" : "LOCKED"}</strong><small>broker bridge status</small></div>
