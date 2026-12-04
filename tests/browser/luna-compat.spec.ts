@@ -13,7 +13,10 @@ test.describe("LUNA cross-browser compatibility", () => {
         expires_at: Math.floor(Date.now() / 1000) + 3600,
         user: { id: "test-owner-user", aud: "authenticated", role: "authenticated", email: "owner@example.invalid" },
       };
-      localStorage.setItem("sb-" + projectRef + "-auth-token", JSON.stringify(session));
+      const storageKey = "sb-" + projectRef + "-auth-token";
+      const encoded = btoa(JSON.stringify(session)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+      document.cookie = storageKey + "=base64-" + encoded + "; Path=/; SameSite=Lax";
+      localStorage.setItem(storageKey, JSON.stringify(session));
     });
     // Tests must never call the production portfolio feed. Individual cases
     // register later route handlers to provide their own isolated fixtures.
