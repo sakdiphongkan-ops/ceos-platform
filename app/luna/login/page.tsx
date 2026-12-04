@@ -143,7 +143,7 @@ export default function LunaLoginPage() {
             {mode === "signin" ? "Welcome back." : "Create your account."}
           </h1>
           <p className="mt-3 text-sm leading-6 text-[#66685f]">
-            Secure account access for your LUNA workspace. Trading remains paper-only and live money stays locked.
+            Secure account access for your LUNA workspace. Portfolio, trade history and system controls are available only to active workspace owners and admins. Trading remains paper-only and live money stays locked.
           </p>
 
           <form onSubmit={submit} className="mt-7 space-y-4">
