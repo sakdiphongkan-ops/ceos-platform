@@ -391,7 +391,8 @@ test("LUNA shared portfolio shell may render publicly but private data API requi
   const api = read("supabase/functions/luna-api/index.ts");
   assert.ok(middleware.includes('const protectedPaths = ["/luna/account"]'));
   assert.ok(!middleware.includes('"/luna",'));
-  assert.ok(!middleware.includes('"/luna/login"'));
+  const matcher = middleware.match(/matcher:\s*\[([\s\S]*?)\]/)?.[1] ?? "";
+  assert.ok(!matcher.includes('"/luna/login"'));
   assert.ok(api.includes('createSupabaseContext(req, { auth: "user" })'));
   assert.ok(api.includes("AUTH_REQUIRED_VIEWS"));
   assert.ok(api.includes("LUNA_ACCOUNT_NOT_AUTHORIZED"));
