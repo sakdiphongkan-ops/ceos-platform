@@ -268,12 +268,31 @@ async function authorizePrivateView(req: Request): Promise<Response | null> {
     return json({ ok: false, error: { message: "AUTHENTICATION_REQUIRED" } }, 401);
   }
 
-  // The dashboard contains one shared portfolio. Only an active workspace
+  // The current dashboard is a single shared workspace, not a multi-tenant
+  // portfolio yet. Fail closed if multiple active customers appear until every
+  // data query has customer_id scoping.
+  const { data: activeCustomers, error: activeCustomersError } = await supabase
+    .from("luna_customers")
+    .select("id")
+    .eq("status", "ACTIVE")
+    .limit(2);
+
+  if (activeCustomersError) {
+    console.error("LUNA private API workspace lookup failed", activeCustomersError.message);
+    return json({ ok: false, error: { message: "AUTHORIZATION_CHECK_UNAVAILABLE" } }, 503);
+  }
+
+  if (!Array.isArray(activeCustomers) || activeCustomers.length !== 1) {
+    return json({ ok: false, error: { message: "LUNA_WORKSPACE_SCOPE_NOT_CONFIGURED" } }, 403);
+  }
+
+  // The dashboard contains one shared portfolio. Only the active workspace
   // owner/admin may read it; a valid login alone is not sufficient.
   const { data: membership, error: membershipError } = await supabase
     .from("luna_customer_memberships")
     .select("customer_id,role")
     .eq("user_id", userId)
+    .eq("customer_id", activeCustomers[0].id)
     .eq("status", "ACTIVE")
     .in("role", ["owner", "admin"])
     .limit(1)
@@ -285,22 +304,6 @@ async function authorizePrivateView(req: Request): Promise<Response | null> {
   }
 
   if (!membership?.customer_id) {
-    return json({ ok: false, error: { message: "LUNA_ACCOUNT_NOT_AUTHORIZED" } }, 403);
-  }
-
-  const { data: customer, error: customerError } = await supabase
-    .from("luna_customers")
-    .select("id")
-    .eq("id", membership.customer_id)
-    .eq("status", "ACTIVE")
-    .maybeSingle();
-
-  if (customerError) {
-    console.error("LUNA private API customer lookup failed", customerError.message);
-    return json({ ok: false, error: { message: "AUTHORIZATION_CHECK_UNAVAILABLE" } }, 503);
-  }
-
-  if (!customer) {
     return json({ ok: false, error: { message: "LUNA_ACCOUNT_NOT_AUTHORIZED" } }, 403);
   }
 
