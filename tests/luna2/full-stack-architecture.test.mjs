@@ -365,3 +365,32 @@ test("LUNA v1.5 snapshot TTL follows the 15-minute cron cadence without weakenin
   assert.match(engineFreshness, /v_latest_ts < now\(\) - interval '2 minutes'/);
   assert.match(engineFreshness, /v_latest_ts > now\(\) \+ interval '2 seconds'/);
 });
+
+
+test("LUNA shared portfolio API requires a verified owner/admin session", () => {
+  const api = read("supabase/functions/luna-api/index.ts");
+  const client = read("lib/luna-client.ts");
+  const accountAuth = read("lib/luna2/auth.ts");
+
+  assert.match(api, /createSupabaseContext\(req,\s*\{\s*auth:\s*"user"\s*\}\)/);
+  assert.match(api, /const AUTH_REQUIRED_VIEWS = new Set\(/);
+  for (const view of ["dashboard", "feed", "runtime_status", "shadow_status", "latest_control", "profit_history", "quality_shadow", "exit_reviews", "storage_status"]) {
+    assert.match(api, new RegExp(`"${view}"`));
+  }
+  assert.match(api, /luna_customer_memberships/);
+  assert.match(api, /\.in\("role",\s*\["owner",\s*"admin"\]\)/);
+  assert.match(api, /luna_customers/);
+  assert.match(client, /getLunaApiHeaders/);
+  assert.match(client, /apikey:\s*SUPABASE_PUBLISHABLE_KEY/);
+  assert.match(client, /Authorization:\s*`Bearer \$\{accessToken\}`/);
+  assert.match(accountAuth, /if \(membershipError \|\| !membership\?\.customer_id\) return null/);
+});
+
+test("LUNA data-bearing pages require login while the login route remains outside the auth matcher", () => {
+  const middleware = read("middleware.ts");
+  assert.match(middleware, /protectedPaths = \["\/luna", "\/luna\/account", "\/luna\/unified", "\/luna\/research\/evidence"\]/);
+  assert.match(middleware, /"\/luna",/);
+  assert.match(middleware, /"\/luna\/unified/);
+  assert.match(middleware, /"\/luna\/research\/evidence/);
+  assert.doesNotMatch(middleware.match(/matcher:\s*\[([\s\S]*?)\]/)?.[1] ?? "", /\/luna\/login/);
+});
