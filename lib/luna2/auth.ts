@@ -17,7 +17,7 @@ export async function getLunaAccountAccess() {
 
   const { data: membership, error: membershipError } = await admin
     .from("luna_customer_memberships")
-    .select("customer_id")
+    .select("customer_id,role")
     .eq("user_id", user.id)
     .eq("status", "ACTIVE")
     .order("updated_at", { ascending: false, nullsFirst: false })
@@ -25,7 +25,7 @@ export async function getLunaAccountAccess() {
     .limit(1)
     .maybeSingle();
 
-  if (membershipError) return null;
+  if (membershipError || !membership?.customer_id) return null;
 
   let planCode = "FREE";
   let subscriptionStatus = "ACTIVE";
@@ -51,7 +51,8 @@ export async function getLunaAccountAccess() {
   return {
     user_id: user.id,
     email: user.email ?? null,
-    customer_id: membership?.customer_id ?? null,
+    customer_id: membership.customer_id,
+    role: membership.role,
     plan_code: planCode,
     subscription_status: subscriptionStatus,
     current_period_end: currentPeriodEnd,
