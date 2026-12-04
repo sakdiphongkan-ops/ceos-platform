@@ -1,5 +1,6 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
+import { createSupabaseContext } from "npm:@supabase/server@1";
 import { createFetchTimeoutAbortReason, describeSourceFailure, resolveRuntimeStatus, resolveServiceKey } from "./runtime-status.mjs";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
@@ -244,6 +245,67 @@ const allowRequest = (req: Request) => {
   current.count += 1;
   return current.count <= 60;
 };
+
+const AUTH_REQUIRED_VIEWS = new Set([
+  "dashboard",
+  "feed",
+  "runtime_status",
+  "shadow_status",
+  "latest_control",
+  "profit_history",
+  "quality_shadow",
+  "exit_reviews",
+  "storage_status",
+]);
+
+async function authorizePrivateView(req: Request): Promise<Response | null> {
+  // New Supabase API keys are opaque; keep verify_jwt=false and validate the
+  // caller's actual Auth session JWT with the supported Supabase server SDK.
+  const { data: context, error: authError } = await createSupabaseContext(req, { auth: "user" });
+  const userId = context?.userClaims?.sub;
+
+  if (authError || typeof userId !== "string" || !userId) {
+    return json({ ok: false, error: { message: "AUTHENTICATION_REQUIRED" } }, 401);
+  }
+
+  // The dashboard contains one shared portfolio. Only an active workspace
+  // owner/admin may read it; a valid login alone is not sufficient.
+  const { data: membership, error: membershipError } = await supabase
+    .from("luna_customer_memberships")
+    .select("customer_id,role")
+    .eq("user_id", userId)
+    .eq("status", "ACTIVE")
+    .in("role", ["owner", "admin"])
+    .limit(1)
+    .maybeSingle();
+
+  if (membershipError) {
+    console.error("LUNA private API membership lookup failed", membershipError.message);
+    return json({ ok: false, error: { message: "AUTHORIZATION_CHECK_UNAVAILABLE" } }, 503);
+  }
+
+  if (!membership?.customer_id) {
+    return json({ ok: false, error: { message: "LUNA_ACCOUNT_NOT_AUTHORIZED" } }, 403);
+  }
+
+  const { data: customer, error: customerError } = await supabase
+    .from("luna_customers")
+    .select("id")
+    .eq("id", membership.customer_id)
+    .eq("status", "ACTIVE")
+    .maybeSingle();
+
+  if (customerError) {
+    console.error("LUNA private API customer lookup failed", customerError.message);
+    return json({ ok: false, error: { message: "AUTHORIZATION_CHECK_UNAVAILABLE" } }, 503);
+  }
+
+  if (!customer) {
+    return json({ ok: false, error: { message: "LUNA_ACCOUNT_NOT_AUTHORIZED" } }, 403);
+  }
+
+  return null;
+}
 
 function isTransientCoverageError(error: any) {
   const status = Number(error?.status ?? error?.statusCode ?? error?.context?.status);
@@ -2023,6 +2085,10 @@ Deno.serve(async (req) => {
       return json({ ok: false, error: { message: "VIEW_NOT_AVAILABLE", view } }, 404);
     }
     if (!allowRequest(req)) return json({ ok: false, error: { message: "PUBLIC_RATE_LIMITED" } }, 429);
+    if (AUTH_REQUIRED_VIEWS.has(view)) {
+      const authResponse = await authorizePrivateView(req);
+      if (authResponse) return authResponse;
+    }
     if (view === "universe") return json(await buildUniverseView(u.searchParams));
     if (view === "exit_reviews") return json(await buildExitReviewView());
     if (view === "storage_status") return json(await buildStorageStatus());
