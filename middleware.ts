@@ -30,10 +30,9 @@ export async function middleware(request: NextRequest) {
 
   const { data: { user } } = await supabase.auth.getUser();
 
-  const protectedPaths = ["/luna", "/luna/account", "/luna/unified", "/luna/research/evidence"];
+  const protectedPaths = ["/luna/account"];
   const isProtected = protectedPaths.some(
-    (path) => request.nextUrl.pathname === path
-      || (path !== "/luna" && request.nextUrl.pathname.startsWith(path + "/")),
+    (path) => request.nextUrl.pathname === path || request.nextUrl.pathname.startsWith(path + "/"),
   );
 
   if (isProtected && !user) {
@@ -47,14 +46,5 @@ export async function middleware(request: NextRequest) {
 }
 
 export const config = {
-  matcher: [
-    "/luna",
-    "/luna/account/:path*",
-    "/luna/unified",
-    "/luna/unified/:path*",
-    "/luna/research/evidence",
-    "/luna/research/evidence/:path*",
-    "/api/luna/market-bars",
-    "/auth/callback",
-  ],
+  matcher: ["/luna/account/:path*", "/api/luna/market-bars", "/auth/callback"],
 };
