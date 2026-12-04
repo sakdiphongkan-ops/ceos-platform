@@ -389,11 +389,11 @@ test("LUNA shared portfolio API requires a verified owner/admin session", () => 
 test("LUNA shared portfolio shell may render publicly but private data API requires owner/admin authentication", () => {
   const middleware = read("middleware.ts");
   const api = read("supabase/functions/luna-api/index.ts");
-  assert.match(middleware, /protectedPaths = \["\\/luna\\/account"\]/);
-  assert.doesNotMatch(middleware.match(/matcher:\\s*\\[([\\s\\S]*?)\\]/)?.[1] ?? "", /"\\/luna",/);
-  assert.doesNotMatch(middleware.match(/matcher:\\s*\\[([\\s\\S]*?)\\]/)?.[1] ?? "", /\\/luna\\/login/);
-  assert.match(api, /createSupabaseContext\\(req,\\s*\\{\\s*auth:\\s*"user"\\s*\\}\\)/);
-  assert.match(api, /AUTH_REQUIRED_VIEWS/);
-  assert.match(api, /LUNA_ACCOUNT_NOT_AUTHORIZED/);
-  assert.match(api, /LUNA_WORKSPACE_SCOPE_NOT_CONFIGURED/);
+  assert.ok(middleware.includes('const protectedPaths = ["/luna/account"]'));
+  assert.ok(!middleware.includes('"/luna",'));
+  assert.ok(!middleware.includes('"/luna/login"'));
+  assert.ok(api.includes('createSupabaseContext(req, { auth: "user" })'));
+  assert.ok(api.includes("AUTH_REQUIRED_VIEWS"));
+  assert.ok(api.includes("LUNA_ACCOUNT_NOT_AUTHORIZED"));
+  assert.ok(api.includes("LUNA_WORKSPACE_SCOPE_NOT_CONFIGURED"));
 });
