@@ -2,6 +2,28 @@ import { test, expect } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 
 test.describe("LUNA cross-browser compatibility", () => {
+  test.beforeEach(async ({ page }) => {
+    await page.addInitScript(() => {
+      const projectRef = "wigzicwgcsrhdummrbjx";
+      const session = {
+        access_token: "test-header.payload.signature",
+        refresh_token: "test-refresh-token",
+        token_type: "bearer",
+        expires_in: 3600,
+        expires_at: Math.floor(Date.now() / 1000) + 3600,
+        user: { id: "test-owner-user", aud: "authenticated", role: "authenticated", email: "owner@example.invalid" },
+      };
+      localStorage.setItem("sb-" + projectRef + "-auth-token", JSON.stringify(session));
+    });
+    // Tests must never call the production portfolio feed. Individual cases
+    // register later route handlers to provide their own isolated fixtures.
+    await page.route("**/functions/v1/luna-api**", async (route) => {
+      await route.fulfill({ status: 401, contentType: "application/json", body: JSON.stringify({ ok: false, error: { message: "AUTHENTICATION_REQUIRED" } }) });
+    });
+    await page.route("**/api/luna/market-bars**", async (route) => {
+      await route.fulfill({ status: 401, contentType: "application/json", body: JSON.stringify({ ok: false, error: "AUTHENTICATION_REQUIRED" }) });
+    });
+  });
   test("core pages render without horizontal overflow", async ({ page }) => {
     for (const route of ["/luna", "/luna/login"]) {
       await page.goto(route, { waitUntil: "domcontentloaded" });
