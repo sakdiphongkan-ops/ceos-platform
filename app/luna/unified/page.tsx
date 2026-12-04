@@ -146,7 +146,7 @@ export default function LunaUnifiedPrototypePage() {
         </div>
       </section>
 
-      {error && <div className={styles.error} role="alert"><AlertTriangle size={17}/><div><b>Could not refresh LUNA data</b><span>{error}. Last successful response, if any, is retained on screen.</span></div></div>}
+      {error && <div className={styles.error} role="alert"><AlertTriangle size={17}/><div><b>Could not refresh LUNA data</b><span>{error === "LUNA_ACCOUNT_NOT_AUTHORIZED" ? "This account is not an active LUNA workspace owner/admin." : error === "AUTHENTICATION_REQUIRED" ? "Sign in to access the private LUNA portfolio." : error}. Last successful response, if any, is retained on screen.</span></div></div>}
 
       <section className={styles.section}>
         <div className={styles.sectionHead}><div><div className={styles.eyebrow}>01 / MARKET FIELD</div><h3>Market data, without invented candles</h3></div><span className={styles.sectionMeta}>{marketField.length ? `${marketField.length} market rows returned` : "No current market rows reported"}</span></div>
