@@ -92,7 +92,7 @@ def score_financial_profile(
         coverage_cols.extend(cols)
         domain_score_cols.append(score_col)
 
-    out["feature_coverage"] = out[rank_cols.values()].notna().sum(axis=1) / len(ALL_FEATURES)
+    out["feature_coverage"] = out[list(rank_cols.values())].notna().sum(axis=1) / len(ALL_FEATURES)
     available_domains = out[domain_score_cols].notna().sum(axis=1)
     domain_weights = pd.Series({name + "_score": d["weight"] for name, d in DOMAINS.items()})
     weights_available = out[domain_score_cols].notna().mul(domain_weights, axis=1).sum(axis=1)
