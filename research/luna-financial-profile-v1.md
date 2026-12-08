@@ -18,8 +18,7 @@ Academic and official references:
 - SET Financial Statement service: https://www.set.or.th/app/online-data/financial-statement
 
 ## Candidate Financial Profile score
-All features are transformed into cross-sectional percentile ranks (0–1) within the same date and PIT sector/industry group. Lower-is-better features are reverse-ranked. The initial profile is:
-
+The full candidate is sector-relative percentile ranking (0–1), with lower-is-better features reverse-ranked:
 - Quality (25%): ROIC, ROE, ROA, gross margin, net margin, CFO margin.
 - Safety (30%): FCF yield, interest coverage, current ratio; lower debt/equity and net-debt/EBITDA.
 - Value (20%): earnings yield, FCF yield, lower P/B.
@@ -42,7 +41,16 @@ These are hypotheses, not promoted or validated strategies. Keep the current LUN
 - Price and fundamentals must be joined by symbol and timestamp using backward as-of logic.
 - No current financial profile may be backfilled across historical dates.
 
-## Test sequence
+## Preliminary empirical test completed
+A five-week exploratory PIT event study has now been run using LUNA's extracted disclosure-screening records and daily price dataset. The available financial measures are narrower than the full profile, so the test used a Quality/Growth/Safety proxy and omitted Value. It compared Financial Profile-only, Financial Profile plus momentum/reversal, Financial Profile plus defensive momentum/volatility, a Technical-only benchmark proxy, and an equal-weight eligible-universe baseline.
+
+The results and limitations are documented in:
+- `research-results/luna-financial-profile-pit-event-study-v1.md`
+- `scripts/research/luna_financial_profile_event_backtest_v1.sql`
+
+The preliminary result did not justify promoting any candidate: all strategies were negative after the tested cost assumptions, and the Financial Profile variants underperformed the equal-weight eligible universe. The study has only five weekly observations and is not an OOS/frozen-holdout validation. Source screening rows still carry REVIEW_REQUIRED status even where mechanical completeness filters pass.
+
+## Test sequence / promotion gates
 1. Data-contract tests: no future available_at, revision selection, duplicate symbol-period, and missing/invalid financials.
 2. Cross-sectional factor tests: sector rank direction, missingness, coverage threshold, small-group rejection, deterministic output.
 3. TRAIN/DEV formula tournament only.
@@ -52,6 +60,9 @@ These are hypotheses, not promoted or validated strategies. Keep the current LUN
 7. Promotion requires positive OOS and frozen holdout after realistic costs, stable K/sector/universe perturbations, fresh-seed replication, adequate coverage, and no leakage. The existing 7% geometric monthly hurdle is a research target only, not a guarantee or a reason to relax gates.
 
 ## Current execution status
-- Research design created on a dedicated branch.
-- This environment did not expose a usable SET API credential or a runnable LUNA data/runtime session, so no Thai-stock historical financial-profile backtest is claimed as completed.
-- Next required input is an actual PIT-normalized financial panel with coverage manifest plus price/universe panel; then run the existing LUNA research tournament and save an immutable evidence bundle.
+- Research branch: `research/financial-profile-v1-20261208`.
+- Research-only factor scorer, five unit-test cases, CI workflow, reproducible read-only event-study SQL, and preliminary result report have been added.
+- The GitHub Actions run could not be verified through the current connector, so code CI is not reported as passed.
+- Current research price data stops at 2026-12-03. Full historic PIT fundamentals remain unavailable; the current disclosure-screening history only supports a short event study.
+- No SET API credential was available in this run; no new ingestion was triggered.
+- LUNA Active strategy and Paper/Live order gates were left unchanged.
