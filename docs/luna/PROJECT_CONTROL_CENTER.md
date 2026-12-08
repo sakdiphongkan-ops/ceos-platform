@@ -9,44 +9,101 @@
 
 > This file is the single project index and operating record for LUNA. New LUNA work should update this control center and link the relevant code, migration, PR, test evidence, or blocker here. Keep components modular, but do not create another competing “main LUNA” project or duplicate backlog.
 
-## 1. Executive status
+## 1. Current operational status — 8 December 2026
 
-**LUNA v1.5 is now OBSERVE_READY for the latest verified 15-minute session, but it is not PAPER_READY and does not have order authority.** The real quality gate is producing auditable candidates from verified TopTrader bars, and the repaired readiness API has no current OBSERVE blockers. A separate paper runtime remains PAUSED and its five-minute Paper Cycle cron is disabled. The system has not produced a v1.5 paper fill; do not equate OBSERVE_READY with a completed paper-trading bot.
+**Current release label: OBSERVE_RUNNING. PAPER_READY=false. LIVE_EXECUTION_ALLOWED=false.** The current 15-minute data path is operating, but the v1.5 paper runtime remains paused and its experiment is OBSERVE-only. Candidate decisions are not orders, orders are not fills, and a successful pg_cron invocation is not proof that a research ingest completed.
 
-| Area | Verified state at audit | Interpretation |
+**Latest live snapshot verified against Supabase on 8 December 2026 (Bangkok time):**
+
+| Area | Current evidence | Status / interpretation |
 |---|---|---|
-| Supabase project | `LUNA-TH1H`, `ACTIVE_HEALTHY`, ap-southeast-1 | Database reachable |
-| Database storage | 469,683,347 bytes / 447.92 MiB; Free tier | Below the 450 MiB research stop by about 2.08 MiB, but still in WARNING; derived research writes must remain tightly bounded |
-| TopTrader intraday feed | 1,891 verified two-sided books across 418 symbols in the 30-minute window at 12:38 BKK; latest 15m bar at 12:30 BKK had 330 verified symbols | Feed and source authorization are working for observed symbols; this does not prove full-universe coverage |
-| Shadow bars | 19,034 verified 15m bar rows over the rolling 10-day window, 891 symbols, 55 bar-end timestamps; 123 symbols have at least 50 bars | Current history meets the v1.5 per-symbol 50-bar gate for a subset of the universe |
-| v1.5 paper runtime | `PAUSED`, `paper_only=true`, THB 30,000 cash, zero reserved cash, zero realized P&L, zero fees | Deliberately paused because no matching PAPER-authority experiment exists; no v1.5 fill or ledger record |
-| v1.5 OBSERVE experiment | `RUNNING`, mode `OBSERVE`, `orders_allowed=false`, `signal_table_writes_allowed=false` | Remains active for verified 15-minute observation only; latest engine had 118 history-eligible symbols and 18 BUY / 17 SELL candidates |
-| v1.5 orders | Two cancelled orders; both `NO_VERIFIED_NEXT_BAR_BOOK`; zero fills | No proven v1.5 execution/fill chain |
-| v1.4 legacy runtime | `PAUSED`; legacy positions and ledgers remain | Must not be merged into v1.5 |
-| Research dataset | 1,081,995 daily price rows, 927 symbols; latest date 2026-12-02 | Freshness is current to the last completed session; manifest reports 861 valid closes among 929 active symbols |
-| Current-price coverage | 861 / 929 active symbols have a valid close on 2026-12-02; 68 stale/missing and 4 active symbols have no valid history | Better coverage, but still not a full-universe ranking |
-| Research ingestion queue | 925 `PROCESSED`, 6 `SKIPPED`, zero `QUEUED` / `RUNNING` / `FAILED` | Queue is clear; skips are explicit source-coverage or delisting exceptions |
-| Current CEOS screen | 20 rows, all allowed, but latest `as_of_date` is 2026-07-31 | No current CEOS screen for the pilot date |
-| v1.5 intraday readiness | `OBSERVE_READY`, zero blockers; 118 eligible symbols, 123 symbols with 50-bar history, 330 current verified-bar symbols | OBSERVE quality gate is ready for the audited session; `paper_ready=false`, `orders_allowed=false`, `live_execution_allowed=false` |
+| Supabase project | LUNA-TH1H, ACTIVE_HEALTHY, ap-southeast-1 | Database is reachable |
+| TopTrader ingest | 447 accepted TOPTRADER_REALTIME batches, 32,380 ticks; latest batch 16:29 BKK; max 100 symbols in a batch | Intraday feed is active |
+| Verified 15m bars | 6,260 verified bars, 842 symbols, 18 bar-end timestamps for 8 Dec; latest bar 16:30 BKK | Current session data is present; this is not full 930-symbol coverage |
+| Latest v1.5 decisions | At 16:30 BKK: 30 BUY_CANDIDATE and 33 SELL_CANDIDATE rows; all 63 have verified book/feed flags | Observe-only candidates; not orders or fills |
+| Daily research prices | 1,082,584 rows, 927 symbols; latest date 3 Dec 2026 with 589 symbols | Stale relative to the 8 Dec session; do not describe the full research dataset as current |
+| Daily refresh cron | Job 27 is active; invocations on 8 Dec returned SQL status succeeded / “1 row” through 17:20 BKK | The database price date did not advance; SQL invocation success is not proof of a completed ingest |
+| Research worker | 754 research jobs, all succeeded; latest job 1 Dec 09:45 BKK. Worker heartbeat last seen 1 Dec 09:50 BKK. Worker-tick cron is inactive | Research queue/worker is not progressing after 1 Dec |
+| Storage | Direct database size read: 474,557,587 bytes / 452.57 MiB. Research stop: 471,859,200 bytes / 450 MiB. Guardian checkpoint at 8 Dec 17:00 BKK recorded 480,177,299 bytes and RESEARCH_PAUSED | Both readings are above the research stop; research writes must remain paused. The two size snapshots differ, but neither authorizes new research writes |
+| Storage guard | research_writes_allowed=false; paper_operational_writes_allowed=true; dry_run=true; delete_performed=false; raw_prices_touched=false; core_paper_tables_touched=false | No destructive cleanup was performed by the guardian; do not bypass it |
+| v1.5 OBSERVE experiment | LUNA-15M-QUALITYGATE-V15, mode OBSERVE, status RUNNING, orders_allowed=false, signal_table_writes_allowed=false, minimum 50 verified bars, live_allowed=false | Observe-only protocol remains authoritative |
+| v1.5 paper runtime | LUNA-PAPER-LIVE-15M-V15-PILOT, PAUSED, paper_only=true, initial capital/cash THB 30,000, reserved cash 0, realized P&L 0, fees 0; last heartbeat 1 Dec 14:45 BKK | No active v1.5 paper cycle |
+| v1.5 orders / fills / ledger | Two historical v1.5 orders, both CANCELLED; zero v1.5 fills and zero v1.5 ledger rows. Overall paper ledger has 606 legacy rows, latest 30 Oct 2026 | No v1.5 execution proof; legacy v1.4 history stays isolated |
+| Scheduler | TopTrader market/priority/WebSocket ingest and 15m shadow scheduler are active. Paper-v1.5 cycle job 36, research worker job 28, and dataset-integrity audit job 29 are inactive. Legacy control-plane precompute job 7 remains active | Maintain separate status for market observation, research, and paper execution |
+| Strategy registry | v1.5 lifecycle is RESEARCH and enabled_for_paper=true, while its current live experiment is OBSERVE with orders_allowed=false | Configuration mismatch to review; registry flag alone does not grant execution authority |
+| Security lint | Supabase reports 35 anonymous-access policy warnings and leaked-password protection disabled | Review affected access paths deliberately; do not blanket-change policies |
 
-### What is working
+### Current interpretation
 
-- The Supabase project is reachable and its Edge Functions are deployed and active.
-- TopTrader WebSocket/market ingestion and the 15-minute shadow/paper cycle cron jobs have recent successful invocations.
-- The v1.5 OBSERVE experiment remains `RUNNING`; the latest authoritative engine and readiness API agree on 118 eligible symbols and no OBSERVE blockers. The separate paper-live runtime remains `PAUSED`, preserving THB 30,000 cash, zero reservations, zero realized P&L and zero fees.
-- Live execution remains locked. No live broker orders were created.
-- Mission Control and LUNA Lab AppDeploy applications are deployed and reachable as separate application records.
-- The v1.5 readiness payload mismatch is fixed in production by migration `20261203054051_luna_v15_readiness_engine_payload_contract_v1`; PR #70 has all four CI workflows passing.
-- A verified monthly-factor archive allowed a guarded prune of 51 months before 2026-01-01; both affected tables were vacuumed/analyzed and now show zero dead tuples.
+- The intraday data path is active and the v1.5 observer is producing verified candidate rows. The latest 16:30 BKK bar contained 30 BUY_CANDIDATE and 33 SELL_CANDIDATE decisions. Those rows are not paper orders; do not infer an order, fill, position, or P&L from them.
+- The v1.5 experiment protocol explicitly remains OBSERVE-only. The runtime is PAUSED. The two v1.5 orders from 18 Nov remain cancelled, and no v1.5 ledger row or fill has been produced. Keep order authority false.
+- The daily research dataset is behind the live market session by five calendar days. Daily refresh cron runs report SQL success, but the persisted maximum price date remains 3 Dec. Inspect business return payloads and source coverage before claiming recovery.
+- The Research Worker heartbeat stopped on 1 Dec. Its queue history is not evidence of continued processing. The worker cron and daily integrity-audit cron are disabled.
+- The database is above the 450 MiB research-stop threshold. Research writes are paused. Do not run another bulk Indicator Tournament, formula search, retention prune, table rewrite, VACUUM FULL, or quota override.
+- One strategy registry field says enabled_for_paper=true while the actual v1.5 experiment remains OBSERVE and explicitly forbids orders. The exact experiment-authority database guard still applies; investigate this mismatch before any future Paper activation.
+- Keep v1.4 historical orders, fills, ledger, positions and runtime separate from v1.5. Do not reset, merge, or rewrite the legacy account to make the v1.5 dashboard look active.
 
-### What is not working
+### Research evidence added on 8 December
 
-- The only two historical v1.5 pilot orders (18 Nov) are `CANCELLED` for `NO_VERIFIED_NEXT_BAR_BOOK`; there are zero queued orders, zero fills and zero v1.5 paper-ledger rows.
-- Daily research prices are current through 2026-12-02 but 68 active symbols still lack a valid close on that date and four active symbols have no valid history.
-- The legacy symbol-ingest worker schedule remains disabled because its backlog is cleared and storage headroom is limited; the active TopTrader ingest and v1.5 shadow jobs continue.
-- The separate monthly research precompute still hard-codes v1.4; it is a legacy monthly-research path and must not be switched blindly to v1.5, whose intraday quality gate is driven by the 15m shadow scheduler.
-- The forecast-stage producer/consumer contract is inconsistent: the system self-test requires five offsets including day 0, while the current ladder function reads only offsets 10, 5, 3, and 1.
-- Storage policy currently allows research writes but headroom is only about 2.08 MiB before the 450 MiB stop. Do not start large research jobs. A “succeeded” pg_cron invocation still does not prove that the returned business status is successful.
+This is preliminary research evidence, not a strategy promotion decision:
+
+1. **Daily indicators:** the read-only comparison used the available daily history from 14 Oct 2021 to 3 Dec 2026 with chronological Train/Validation splits and a 40 bps cost assumption. SMA 20/50 cross, RSI14 cross/recovery, and Bollinger lower-band reclaim all had negative mean net returns across the tested SET/mai validation horizons. The closest result was Bollinger reclaim in mai over five sessions at about -0.0176% net, with only 39.38% win rate after costs. It did not pass.
+2. **15-minute indicators:** a short four-session screen (1–4 Dec) compared Stochastic, SMA, MACD, Bollinger, Donchian and the LUNA v1.5 quality gate using verified TopTrader bars. Every tested rule remained negative after the 40 bps cost assumption. The least-negative mean was the v1.5 quality gate at a 16-bar horizon (-0.1502%), based on only 50 observations across 38 symbols and three sessions. It is not sufficient evidence for promotion.
+3. **Donchian correction:** an initial query counted repeated days above the same 20-bar breakout as separate events. The corrected first-breakout test removed that signal duplication; the apparent mai outperformance was not robust and was heavily affected by extreme low-liquidity outliers.
+4. **Limitations:** this was signal-return screening, not a full THB 30,000 portfolio replay with simultaneous positions, lot sizing, liquidity/market-impact constraints and reconciled fills. The holdout was not used for model selection and has not been opened for final evaluation. Daily price data is stale after 3 Dec, and PIT/survivorship/corporate-action checks remain required.
+
+### Single priority board
+
+| Priority | Workstream | Current next action | Owner / evidence |
+|---|---|---|---|
+| P0 | Project source of truth | Merge this documentation-only control-center PR after the current audit is written back; keep one canonical project index | PR #65 |
+| P0 | Research storage | Keep research writes paused; investigate safe, verified storage headroom without deleting Raw Prices or paper records | Storage Guardian; 450 MiB stop |
+| P0 | Daily research freshness | Diagnose why daily price date remains 3 Dec although cron job 27 returns “1 row”; inspect business payload, source gaps and ingest symbols | Daily ingest / job 27 |
+| P0 | Source-control drift | Reconcile production-applied v1.5 migrations with repository history; review clean source and regression coverage before merging | PR #71; related PR #67 |
+| P0 | Paper authority consistency | Resolve registry enabled_for_paper=true versus OBSERVE experiment orders_allowed=false; preserve the DB experiment-authority guard | PR #66 merged; registry/experiment review pending |
+| P1 | Paper execution proof | Keep runtime paused until a separately reviewed PAPER experiment exists and the natural verified next-bar → order → fill → ledger → cash/position/P&L chain is proven | PR #71, DB experiment protocol |
+| P1 | Shared portfolio access | Finish authentication / owner-admin authorization and fail-closed tenant boundary review | Draft PR #78 |
+| P1 | M1 archive safety | Review immutable manifest, content-addressed object and safe restore/prune checks; prefer the later hardening PR | PR #72 supersedes earlier PR #68 |
+| P1 | Control Room UI | Keep dashboard candidate/order/fill distinctions and live backend blockers; do not change production alias until live-session proof | PR #64 |
+| P1 | Autonomous research / PIT | Keep as draft until worker recovery, storage headroom, PIT checks and restore evidence are all verified | Draft PR #63 |
+| P2 | Indicator tournament | Resume only after storage is safe and daily PIT data is fresh; record all attempts, negative results, costs, holdout lock and reproducible methodology | Read-only research findings above |
+
+### Open / merged change register
+
+| Change | Status at 8 Dec | Role in the single project |
+|---|---|---|
+| PR #65 — single project control center | Open; docs-only; clean/mergeable before this update | This canonical document and root README entry point |
+| PR #71 — restore v1.5 migration chain and close observer findings | Open | Current source-control recovery and observer review fixes; inspect before merge |
+| PR #72 — immutable M1 archive and restore | Open | Later safety hardening; supersedes the earlier M1 archive implementation |
+| PR #78 — shared portfolio API authentication | Draft / open | Private API access control; do not expose account or portfolio data publicly |
+| PR #67 — authoritative v1.5 quality gate | Open | Earlier quality-gate implementation; review together with PR #71 |
+| PR #68 — private verified M1 archive | Open | Earlier archive implementation; review together with PR #72 |
+| PR #64 — v1.5 Control Room UI | Open | UI branch / protected preview; production alias unchanged |
+| PR #63 — autonomous research, PIT integrity and resilient worker | Draft / open | Research worker/PIT/archive proposal; currently storage-blocked |
+| PR #62 — public market stream and MCP release controls | Draft / open | Reliability and release controls; live execution remains disabled |
+| PR #66 — explicit paper experiment authority guard | Merged | DB guard requires exact RUNNING PAPER experiment with explicit order permission |
+| PR #69 — exclude delisted AKS from active universe | Merged | Universe correction; historical price evidence preserved |
+| PR #70 — align v1.5 readiness with authoritative engine payload | Merged | Readiness contract fix; OBSERVE_READY does not grant PAPER authority |
+
+### How future LUNA work is consolidated
+
+- This file is the only project-level status, architecture index, priority list and cross-workstream backlog.
+- Keep source code, migrations, tests and research evidence in their existing component folders; link them here rather than copying them into a second control center.
+- Treat docs/LUNA_PAPER_TRADING_CONTROL_ROOM.md as a UI/implementation contract, docs/luna-theory-engine-v1.md as a research-method reference, and research-results/ as evidence artifacts — none of these is a second operational status source.
+- Each new chat/task must start from this control center, confirm current Supabase state, update only the relevant section, and record the verification and exact blocker here.
+- Do not create another “master LUNA” issue, backlog, dashboard or status file.
+
+### Immediate next work order
+
+1. Merge this documentation-only control center and direct the repository root README to it.
+2. Review PR #71 against the production migration ledger and its tests; do not bypass observer-only and experiment-authority gates.
+3. Trace daily ingest job 27 from cron invocation through business payload to row-level dataset/date coverage. Do not call a one-row cron result a successful refresh.
+4. Keep research writes paused until a fresh guardian check is below the 450 MiB stop with safe headroom; do not create new paid resources.
+5. Reconcile the v1.5 registry/experiment permission mismatch by reviewed code/config change, not by directly arming the paper runtime.
+6. Keep the v1.5 runtime paused and paper order cycle disabled until the separate PAPER experiment and full execution evidence are approved.
+
+> Sections 2–8 below retain the detailed architecture, root-cause notes, acceptance gates, guardrails and historical audit trail. Where a number or status differs from this 8 Dec snapshot, this section is authoritative. Refresh the current snapshot before future work.
+
 
 ## 2. Canonical architecture
 
@@ -70,7 +127,7 @@ Use one logical system with the following ownership boundaries:
 | Main app's integrated Lab route | `pages/lab.tsx` in the AppDeploy Mission Control project |
 | Current new Control Room implementation | [PR #64 — V1.5 Control Room](https://github.com/sakdiphongkan-ops/ceos-platform/pull/64) |
 | Research worker / PIT / archive proposal | [PR #63 — Autonomous research and PIT integrity](https://github.com/sakdiphongkan-ops/ceos-platform/pull/63) |
-| Explicit paper-experiment order-authority guard | [PR #66 — Paper experiment authority](https://github.com/sakdiphongkan-ops/ceos-platform/pull/66) |
+| Explicit paper-experiment order-authority guard | [PR #66 — Paper experiment authority](https://github.com/sakdiphongkan-ops/ceos-platform/pull/66) — merged 3 Dec |
 
 **Legacy-document warning:** `luna-th1h/README.md` still describes a Railway worker → Supabase → Vercel architecture and THB 1,000,000 initial capital. Those statements are not the current v1.5 pilot configuration. The current pilot uses THB 30,000 simulated capital and observed Supabase-native cron/Edge Function ingestion. Treat the old README as historical until it is reconciled in a reviewed change. The connected Railway account currently exposes no projects; do not create or subscribe to a new Railway service to solve this.
 
@@ -78,28 +135,25 @@ Use one logical system with the following ownership boundaries:
 
 ### P0 — Research storage governor is holding the research pipeline
 
-- Latest database size at audit: **469,683,347 bytes (447.92 MiB)** on the Free tier. Research writes are allowed, but only about **2.08 MiB** of headroom remains before the 450 MiB stop. The 450 MiB threshold is a stop line, not a target.
-- Research-write stop: **471,859,200 bytes (450 MiB)**; the database is now below it, but still close enough that new bulk research writes could stop the pipeline again.
-- Paper operational stop: **487,587,840 bytes (465 MiB)**; the paper governor still permits paper operational writes at the audit.
-- Platform limit reference: **500,000,000 bytes**; do not use this as a target or attempt to exceed it.
-- Current policy: `LUNA_STORAGE_GUARDIAN_V1_20261130`, plan tier `free`.
-- The largest relation is `public.luna_research_prices` at about 252.91 MiB. This is the retained raw historical price source and must not be deleted or rewritten as a storage shortcut.
+- Latest direct read on 8 Dec: **474,557,587 bytes (452.57 MiB)**. The Free-tier policy research stop is **471,859,200 bytes (450 MiB)**, so the direct reading is already above the research stop.
+- The Storage Guardian checkpoint at 8 Dec 17:00 BKK separately recorded 480,177,299 bytes and state RESEARCH_PAUSED. It reports research_writes_allowed=false, paper_operational_writes_allowed=true, dry_run=true, delete_performed=false, raw_prices_touched=false and core_paper_tables_touched=false. The direct database-size read and the checkpoint differ; both are above the research stop.
+- Current policy: LUNA_STORAGE_GUARDIAN_V1_20261130, plan tier free. The 450 MiB threshold is a stop line, not a target.
+- The retained public.luna_research_prices table is about 258.63 MiB in the guardian snapshot and contains 1,082,584 rows. It is source evidence and must not be deleted, rewritten, or used as a storage shortcut.
+- Research writes must remain paused until a fresh guardian measurement is below the stop threshold with safe headroom. Do not run a bulk tournament, formula search, DELETE, TRUNCATE, VACUUM FULL, table rewrite, quota override, or paid upgrade.
 
-**Completed no-cost retention work:** PR #68 archived stale M1 volume bars into a private Supabase Storage bucket with gzip, SHA-256 readback, row-count verification and explicit restore; the M1 source table is now empty and seven archive dates are represented by verified manifests. Separately, 56 monthly factor/rank archives exist. A guarded prune removed only months before 2026-01-01 after a fresh precheck showed all 51 months had matching row counts, factor/rank source MD5, verified manifests, existing objects and exact compressed sizes; zero formula runs were using those months. The prune removed 43,420 factor rows and 43,381 rank rows.
+**Completed no-cost retention work:** verified private M1 volume archives and monthly factor/rank archives are described in the historical audit below. Preserve manifests, content hashes, readback evidence and the January 2026 archive exception. Never prune from row counts alone.
 
-**Post-prune maintenance:** ordinary `VACUUM (ANALYZE)` was run on the two derived factor/rank tables. Dead tuples fell to zero; no `VACUUM FULL`, table rewrite or quota upgrade was used. The reported database size remains about 447.92 MiB because ordinary vacuum primarily makes space reusable. Keep large research writes paused/limited until there is safe headroom.
-
-**Unresolved archive exception:** January 2026 has 921 factor rows and 921 rank rows both online and in the archive, but current source MD5 values differ from the stored manifest values. Its archive object exists and its compressed size matches; however, do not prune January 2026 or months after it based on the current manifest until the hash discrepancy is explained and a fresh readback/source verification succeeds. May 2026 remains within the online retention window. Never touch raw historical prices or core paper tables.
-
-Existing free-tier retention and storage-maintenance jobs are active. Do not invent a new DELETE, truncate, quota override or table drop. Monitor current table sizes and dead-tuple reuse. Do not run `VACUUM FULL` while storage headroom is tight.
+**Latest safe-action check:** the guardian has not performed a deletion and reports that Raw Prices and core paper tables were not touched. Continue read-only diagnostics and only use narrowly scoped operational writes that the guardian explicitly allows.
 
 ### P0 — Daily research dataset is stale and mostly incomplete
 
-The latest ready dataset ends on **2026-12-02**. The manifest reports 861 valid closes of 929 active symbols on that date, 68 stale/missing and four symbols without valid price history: ACAP, BLISS, GSTEEL and WELL. AKS is now inactive following the SET delisting notice (last trade 2026-10-22; delisting effective 2026-10-23); its historic price rows remain intact. Do not fill gaps, forward-fill closes, invent data, or silently substitute display-only quotes.
+The production research-price table currently contains **1,082,584 rows across 927 symbols**, but its maximum date is **3 Dec 2026**, with only **589 symbols** on that date. This is stale relative to the 8 Dec market session. Do not describe the Daily Research Dataset as current merely because the refresh cron is active.
 
-The symbol-ingest queue currently has 925 `PROCESSED` and 6 `SKIPPED`, with zero `QUEUED`, `RUNNING` or `FAILED`. The legacy symbol-ingest cron remains inactive; the queue is clear, while the separate operational health/inventory worker has completed 725 health audits and 29 dataset inventory audits. Keep the worker backlog distinction explicit; do not enable an unrelated worker just to make the scheduler look active.
+On 8 Dec, cron job 27 (luna-daily-research-prices-refresh) returned SQL status succeeded with “1 row” repeatedly through 17:20 BKK, but the persisted maximum price date remained 3 Dec. The function's business result and row-level effects have not been verified. The Research Worker heartbeat was last seen 1 Dec 09:50 BKK; its last recorded jobs are dated 1 Dec, and its worker-tick cron is disabled.
 
-**Remaining resolution:** maintain daily price freshness and retry only legitimate source gaps; preserve the four no-history exclusions and other explicitly skipped symbol reasons. Do not lower data-quality gates to manufacture coverage.
+The latest recorded quality audit is 29 Nov and has status WARN: 986 null OHLC rows, 4,667 inconsistent OHLC rows, 127 short-history symbols, and the audit dataset itself ended on 18 Nov. The price dataset also contains 1,072 rows with null OHLC and 4,667 inconsistent OHLC observations in the current table-level check. Invalid rows must be excluded from calculations, never forward-filled or silently replaced.
+
+**Remaining resolution:** trace job 27 from pg_cron invocation through the Edge Function / RPC business payload to accepted ingest batches and row-level dates. Inspect source gaps and the ingest-symbol queue; retry only legitimate provider gaps after the Storage Guardian permits it. Keep the Research Worker paused until safe headroom and a validated recovery path exist. Preserve no-history and delisted-symbol exceptions; do not manufacture coverage.
 
 ### P0 — Current CEOS/fundamental screening is missing
 
@@ -121,9 +175,13 @@ The legacy monthly forecast ladder still has a producer/consumer mismatch: the m
 
 ### P0 — No v1.5 execution proof
 
-The v1.5 runtime remains `PAUSED` with THB 30,000 cash, zero reservations and zero realized P&L/fees. The two historical orders from 18 November are both cancelled for `NO_VERIFIED_NEXT_BAR_BOOK`; there are no queued orders, fills or v1.5 ledger rows. The separate OBSERVE experiment is running and the latest quality-gate output is OBSERVE_READY, but no paper-execution authority has been granted.
+The v1.5 runtime LUNA-PAPER-LIVE-15M-V15-PILOT remains **PAUSED**, paper_only=true, with THB 30,000 cash, zero reserved cash, zero realized P&L and zero fees. Its last heartbeat was 1 Dec 14:45 BKK. The matching experiment remains RUNNING in OBSERVE mode, with orders_allowed=false and signal_table_writes_allowed=false.
 
-**Required resolution:** on a real SET/mai session, observe a completed 15-minute signal bar, a subsequent verified next-bar two-sided book inside the 60-second freshness window (future tolerance at most 2 seconds), risk-approved paper order, fill with the actual source quote timestamp, ledger/cash/position update, and matching portfolio/P&L snapshot. Capture trace IDs and timestamps at every transition. Never use synthetic fixtures as production proof.
+The two historical v1.5 pilot orders from 18 Nov are both CANCELLED. There are zero v1.5 fills and zero v1.5 rows in luna_paper_trade_ledger. The entire legacy paper ledger has 606 rows, with the latest ledger row on 30 Oct; these rows belong to historical v1.4 work and must not be merged into v1.5.
+
+The 8 Dec 16:30 BKK decision bar contains 30 BUY_CANDIDATE and 33 SELL_CANDIDATE rows, each with verified_book=true and feed_verified=true. This is evidence that the observer produced candidates, not proof of execution. The decisions table also holds 1,208 v1.5 rows across 241 symbols for the current day; these are still not orders or fills.
+
+**Required resolution:** first reconcile the strategy registry / experiment permission mismatch described below. Then, only after a separate reviewed PAPER experiment exists, prove on a real SET/mai session: completed 15m candidate bar → next eligible verified two-sided book → risk-approved paper order → fill with source quote timestamp → fee/slippage → append-only ledger → cash/position update → portfolio/P&L snapshot. Capture trace IDs and timestamps at every transition. Synthetic fixtures are not production proof.
 
 ### P0 — v1.5 OBSERVE / PAPER order-authority contract is contradictory
 
@@ -143,6 +201,8 @@ A follow-up configuration audit on 2026-12-01 found a safety-critical mismatch t
 
 If/when a distinct paper-execution experiment is approved, give it a separate explicit experiment identity/protocol, test its risk and order invariants independently, and require a reviewed configuration change. Do not rewrite historical orders, positions, or runtime rows to make statuses agree.
 
+**Additional finding from 8 Dec:** the v1.5 row in luna_strategy_registry is still lifecycle_stage=RESEARCH and enabled_for_paper=true, while the exact experiment remains OBSERVE with orders_allowed=false and the runtime remains PAUSED. Treat this as a configuration inconsistency requiring reviewed reconciliation. The exact experiment-authority guard from merged PR #66 remains the last database-side barrier; do not arm the runtime or change order flags to work around this mismatch.
+
 ### P0 — The v1.5 OBSERVE readiness contract was misreading the engine payload (fixed)
 
 The v2 engine writes `eligible_symbols_50_verified_bars`, while the readiness API originally read only `eligible_symbols`. This made a real non-zero eligible count appear as zero and returned a false `INSUFFICIENT_15M_HISTORY` blocker. Migration `20261203054051_luna_v15_readiness_engine_payload_contract_v1` now prefers the authoritative v2 field and validates that the matching experiment remains RUNNING/OBSERVE with paper/order/live permissions false.
@@ -161,13 +221,18 @@ The broker adapter being `UNCONFIGURED` is expected while the live broker is loc
 
 The verified v1.4 runtime is PAUSED and contains 42 open positions. At audit, 0/42 had a latest TopTrader two-sided book meeting the 60-second freshness condition. A separate older v1.4 runtime also retains 33 non-zero positions. Do not merge these positions into the v1.5 pilot, mark them from stale prices, or restart either old runtime. Reconcile each legacy experiment independently using its fills and verifiable current marks.
 
-### P1 — UI and project branches are fragmented
+### P1 — UI, source-control and project workstreams are fragmented
 
-- AppDeploy Mission Control and AppDeploy LUNA Lab are separate deployed apps; Mission Control embeds Lab through its `/lab` route.
-- The new repository-based Control Room is PR #64. It is open and not merged; its Vercel preview is not the production alias. The PR reports code/Playwright checks passing but still requires a live-session feed/bar/fill validation.
-- PR #63 is still draft; archive upload/restore is pending and the research/legacy portfolio conditions are unresolved.
+- **PR #65** is the documentation-only single project control center. It is being refreshed from the 8 Dec production snapshot and should become the sole project-level status/backlog after merge.
+- **PR #64** is the repository-based v1.5 Control Room UI. Its preview is not the production alias; keep it under review until live-session evidence is demonstrated.
+- **PR #63** is draft autonomous research/PIT/worker work. Do not enable its research writes while storage is above the 450 MiB stop.
+- **PR #71** restores the production-applied v1.5 migration chain and addresses observer review findings. It is the current source-control recovery path; inspect and validate before merge.
+- **PR #67** is the earlier authoritative quality-gate implementation. Review it together with PR #71; do not merge overlapping branches without comparing migrations and commits.
+- **PR #72** is the later M1 archive immutability/restore hardening. It supersedes the earlier implementation in PR #68 for review purposes.
+- **PR #78** is a draft shared Portfolio API authentication change. Private account, portfolio and order data must remain unavailable without owner/admin authentication.
+- **PR #62** is draft public market-stream/MCP reliability work; HTTP/Supabase remains the market source of record and no new live execution path is authorized.
 
-Keep one canonical project with linked components. Do not merge the PRs or change production aliases just to make the project look complete. Merge only after the operational acceptance criteria in section 5 are demonstrated.
+Keep Mission Control as the deployed operational surface and Lab as its research module. Do not create a competing dashboard or project backlog.
 
 ### P1 — Security warnings need a deliberate review
 
@@ -175,23 +240,28 @@ The Supabase advisor reported 35 anonymous-access policy warnings across cron an
 
 ## 4. Duplicate / stale work disposition
 
-| Item | Disposition |
+| Item | Current disposition |
 |---|---|
-| LUNA Mission Control AppDeploy app | Keep as the currently deployed dashboard; link this as the main entry point |
+| LUNA Project Control Center | Sole project-level status, architecture index, priority list and backlog: this file |
+| Root README | Links to the control center and deployed Mission Control / Lab surfaces |
+| docs/LUNA_PAPER_TRADING_CONTROL_ROOM.md | UI/implementation contract only; points back to this control center |
+| docs/luna-theory-engine-v1.md | Research-method reference only; not an operational status source |
+| research-results/ | Preserve detailed research output as evidence artifacts; index relevant winners and negative results here |
+| LUNA Mission Control AppDeploy app | Keep as the currently deployed dashboard |
 | LUNA Lab AppDeploy app | Keep as the research module and compatibility target; do not delete while Mission Control embeds it |
-| Repository PR #64 | Keep open for review; it contains the newer evidence-backed Control Room UI; production alias remains unchanged |
-| Repository PR #63 | Keep draft; durable queue/PIT/archive work is partially applied; legacy research/data-quality and execution gates remain |
-| Repository PR #66 | Keep open; explicit PAPER experiment authority database guard is applied and directly tested |
-| Repository PR #67 | Keep open; authoritative v1.5 quality-gate engine/scheduler migration is applied; CI passed |
-| Repository PR #68 | Keep open; private M1 archive/restore/prune implementation and verified manifests are applied in production |
-| Repository PR #69 | Keep open; AKS delisting correction and queue/manifest update are applied in production |
-| Repository PR #70 | Keep open; v1.5 readiness payload contract fix is applied in production; all four CI workflows passed |
+| PR #65 | Merge this documentation-only control center after verifying updated content |
+| PR #71 / #67 | Review together for v1.5 migration recovery and quality-gate fixes; preserve production safety contracts |
+| PR #72 / #68 | Prefer the later immutable M1 archive safety review; do not prune without exact source verification |
+| PR #78 | Keep draft until owner/admin authorization and tenant-boundary tests are complete |
+| PR #64 | Keep open for review; no production alias change until live-session proof |
+| PR #63 | Keep draft; storage and Research Worker recovery remain blocked |
+| PR #62 | Keep draft until release controls and reliability verification are complete |
+| PR #66 | Merged; explicit PAPER experiment-authority DB guard |
+| PR #69 | Merged; delisted AKS excluded from active universe while history is preserved |
+| PR #70 | Merged; v1.5 readiness reads the authoritative engine payload |
 | v1.4 runtimes and holdings | Keep paused and isolated; preserve all ledger/position history |
-| Older Railway worker architecture | Treat as legacy documentation until reconciled; no new paid Railway service |
-| Research-only derived caches | Retain according to the free-tier policy; archive/compact only after backup and dependency checks |
-| Raw prices and core paper records | Immutable for this recovery; do not delete or rewrite |
-
-Do not close or delete older PRs just because they appear redundant. Compare their commits and dependencies first, then supersede them explicitly in the PR history.
+| Old Railway / THB 1,000,000 instructions in luna-th1h README | Historical only; current pilot is THB 30,000 and Supabase-native observation |
+| Raw prices and core paper records | Immutable for research cleanup; do not delete, rewrite, reset or merge
 
 ## 5. Definition of “usable” — release acceptance gates
 
@@ -212,16 +282,16 @@ The current audit passes the **OBSERVE-only** v1.5 history/feed/readiness gate f
 
 ## 6. Prioritized execution plan — no-cost path
 
-1. Preserve the current state and use only verified archive manifests/readback before any derived-data compaction. Raw daily prices and all core paper records remain immutable.
-2. Maintain Free-tier headroom: M1 volume bars are privately archived and pruned after hash/readback verification; monthly factors/ranks before 2026-01-01 are archived and pruned after all 51 months passed source-hash, row-count, object-existence and size checks. January 2026 remains online because its factor/rank MD5s differ from the archive manifest. After the safe prune, ordinary `VACUUM (ANALYZE)` reduced dead tuples to zero; database size is still 447.92 MiB. Do not start bulk research writes or run `VACUUM FULL`.
-3. Keep the v1.4 monthly precompute and forecast-stage mismatch classified as legacy research work; do not switch it to v1.5 without a separate tested migration.
-4. Maintain daily price freshness and resolve only the 68 stale/missing active-symbol prices and four explicit no-history exceptions using legitimate provider data. The symbol queue is already clear (925 processed, 6 skipped).
-5. Refresh CEOS point-in-time inputs for the monthly/fundamental path; do not inject them into the 15m quality gate.
-6. Continue observing the live v1.5 15m pipeline with the 50-bar minimum and current verified-book provenance. Keep its OBSERVE experiment running and its order flags false.
-7. Only after safe storage headroom, full required market coverage, and a separately reviewed PAPER experiment exists, run a paper-only end-to-end order/fill/ledger reconciliation. Do not enable live execution.
-8. Reconcile legacy v1.4 portfolios separately; keep all app/repository changes linked through this control center and review PR #64, #66–#70 without auto-merging unresolved branches.
+1. **Consolidate first:** keep this file as the sole project control center. Merge PR #65 after the current production snapshot has been read back and its links are verified.
+2. **Protect the storage stop:** keep research writes paused while the database is above 450 MiB. Run only read-only diagnostics or explicitly allowed bounded paper-operational work. Do not delete Raw Prices, M1 source history, orders, fills, ledger, positions, cash or portfolio.
+3. **Restore source-to-production parity:** review PR #71 against the actual Supabase migration ledger, code and regression tests. Reconcile it with PR #67 before merging; do not reconstruct production migrations from assumptions.
+4. **Fix Daily Research freshness:** diagnose why cron job 27 returns “1 row” but maximum price date remains 3 Dec. Verify the business payload, source coverage and per-symbol row counts. Only resume Research Worker after safe storage headroom and a verified free-tier path.
+5. **Reconcile v1.5 permission flags:** investigate registry enabled_for_paper=true versus the OBSERVE experiment's orders_allowed=false and the paused runtime. Keep PR #66's exact experiment-authority database guard intact.
+6. **Complete shared API security:** review draft PR #78 and the Supabase anonymous-access warnings. Inspect each access path before changing RLS policies; do not blanket-open or blanket-close policies.
+7. **Keep Paper activation gated:** do not enable the v1.5 Paper Cycle until a separately reviewed PAPER experiment exists and the natural order/fill/ledger/cash/position/P&L chain is proven.
+8. **Resume Indicator Tournament only when safe:** require fresh daily PIT data, verified point-in-time universe and safe storage. First do reproducible read-only/portable research; do not persist bulk tournament outputs to Supabase while Research writes are paused.
 
-**Cost rule:** no Supabase Pro/compute add-on, no paid SET/SETTRADE/TopTrader feed, no R2 paid setup, no Railway service, no new paid monitoring, and no paid model/API usage. If the free path cannot meet storage or data requirements, report the exact constraint and stop safely; do not incur a charge automatically.
+**Cost rule:** no Supabase Pro/compute add-on, paid SET/SETTRADE/TopTrader feed, R2 paid setup, Railway service, new paid monitoring, or paid model/API usage. If the free path cannot meet storage or data requirements, report the exact constraint and stop safely; do not incur a charge automatically.
 
 ## 7. Guardrails that must never be weakened
 
@@ -250,3 +320,8 @@ The current audit passes the **OBSERVE-only** v1.5 history/feed/readiness gate f
 - **2026-12-01 centralization:** this document is the single index for the LUNA project, current blockers, guardrails, component links and acceptance criteria.
 
 **Current release label:** `OBSERVE_READY` for the latest verified v1.5 intraday session; `PAPER_READY=false`; `LIVE_EXECUTION_ALLOWED=false`. Next update must include timestamped evidence, not an unverified “fixed/ready” label.
+
+
+- **2026-12-08 consolidated production audit:** intraday TopTrader ingest accepted 447 batches / 32,380 ticks, and the 15m shadow table held 6,260 verified bars across 842 symbols and 18 bar-end timestamps for the day. The latest 16:30 BKK decisions were 30 BUY_CANDIDATE and 33 SELL_CANDIDATE rows. The v1.5 experiment remains OBSERVE-only; the paper runtime remains PAUSED with THB 30,000 cash and zero v1.5 fills/ledger rows.
+- **2026-12-08 research/storage audit:** daily research prices remain at 3 Dec (589 symbols that date); the Research Worker heartbeat and job queue have no activity after 1 Dec. Direct database-size read was 452.57 MiB and the guardian's latest checkpoint showed RESEARCH_PAUSED above the 450 MiB stop. No raw price or core paper table was altered.
+- **2026-12-08 initial Indicator comparison:** Daily SMA/RSI/Bollinger validation and the four-session 15m comparison did not produce a robust positive net candidate after 40 bps costs. These are preliminary negative findings, not strategy promotion evidence. Donchian repeated-breakout counting was corrected before the result was documented.
