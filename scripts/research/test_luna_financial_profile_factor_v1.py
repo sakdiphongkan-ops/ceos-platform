@@ -30,8 +30,9 @@ class FinancialProfileFactorTests(unittest.TestCase):
 
     def test_lower_is_better_is_reversed(self):
         result = score_financial_profile(sample_panel()).sort_values("symbol")
-        self.assertGreater(result.loc[result.symbol == "T0", "rank_de"].iloc[0],
-                           result.loc[result.symbol == "T7", "rank_de"].iloc[0])
+        # T7 has the lowest debt and therefore the highest reversed percentile.
+        self.assertGreater(result.loc[result.symbol == "T7", "rank_de"].iloc[0],
+                           result.loc[result.symbol == "T0", "rank_de"].iloc[0])
 
     def test_future_available_at_rejected(self):
         panel = sample_panel()
