@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowDownRight, ArrowUpRight, BarChart3, ChevronDown, CircleDot, Clock3, Filter, History,
@@ -559,7 +560,7 @@ export default function LunaPortfolioPage() {
         <div><span>MARKET FEED</span><strong>{realtimeFresh ? "REALTIME STREAM" : realtimeAgeMs!=null ? "STREAM STALE" : marketFeedLabel}</strong><small>{realtimeFresh ? "public WS · " + marketFeedAge : realtimeAgeMs!=null ? "last UI tick · " + marketFeedAge : marketFeedSource + " · " + marketFeedAge}</small></div><div><span>SHADOW ENGINE</span><strong>{shadow ? `${shadow.buy_candidates??0} BUY · ${shadow.sell_candidates??0} SELL` : "SYNCING"}</strong><small>{shadow?.blockers?.length ? shadow.blockers.join(" · ") : "v1.5 OBSERVE · paper locked"} · {shadowCoverageDetail}</small></div><div className="live-operating-note"><ShieldCheck size={15}/><span>{marketPhase==="ACTIVE" ? "Market session active — backend re-checks phase immediately before every execution." : "Market execution is locked at this phase; stale signals are shown as HOLD until a fresh in-session signal arrives."}</span></div>
       </section>
       <AgentDecisionPanel shadow={shadow} generatedAt={shadowStatus?.generated_at}/>
-      {error&&<div className="error-banner"><span>{error}</span><button onClick={load}>Retry</button></div>}
+      {error&&<div className="error-banner"><span>{error === "LUNA_ACCOUNT_NOT_AUTHORIZED" ? "บัญชีนี้ยังไม่มีสิทธิ์เข้าถึง LUNA Workspace กรุณาติดต่อผู้ดูแลระบบ" : error === "AUTHENTICATION_REQUIRED" ? "กรุณาเข้าสู่ระบบเพื่อดูข้อมูล Portfolio และระบบควบคุม" : error}</span>{error === "AUTHENTICATION_REQUIRED" && <Link href={"/luna/login?next=" + encodeURIComponent("/luna")} className="underline">เข้าสู่ระบบ</Link>}<button onClick={load}>Retry</button></div>}
       <section className="summary-grid"><Metric label="Market ticks" value={String(sessionTicks.length)} sub="Latest session feed"/><Metric label="Shadow BUY" value={String(shadow?.buy_candidates??0)} sub="v1.5 observe candidates"/><Metric label="Shadow SELL" value={String(shadow?.sell_candidates??0)} sub="v1.5 observe candidates"/><Metric label="Signals" value={String(sessionSignals.length)} sub="Execution signals"/><Metric label="Orders" value={String(sessionOrders.length)} sub="Recorded this session"/>
         <Metric label="Total Equity" value={hasVerifiedPortfolioSnapshot ? `฿${money(equity)}` : "—"} sub={hasVerifiedPortfolioSnapshot ? `Initial ฿${money(initial)}` : "Awaiting verified portfolio snapshot"} positive={hasVerifiedPortfolioSnapshot ? equity>=initial : undefined}/>
         <Metric label="Market Value" value={hasMarketValue ? `฿${money(marketValue)}` : "—"} sub={hasMarketValue ? `${liveMarketValue!==null?"Fresh verified marks":"Verified portfolio snapshot"} · ${exposure!==null?exposure.toFixed(1)+"% exposure":"exposure unavailable"}` : "Awaiting verified positions / snapshot"}/>
