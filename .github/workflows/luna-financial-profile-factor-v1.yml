@@ -1,0 +1,27 @@
+name: LUNA Financial Profile Factor v1 Research Tests
+
+on:
+  push:
+    branches:
+      - research/financial-profile-v1-20261208
+    paths:
+      - scripts/research/luna_financial_profile_factor_v1.py
+      - scripts/research/test_luna_financial_profile_factor_v1.py
+      - .github/workflows/luna-financial-profile-factor-v1.yml
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install test dependency
+        run: python -m pip install pandas
+      - name: Syntax check
+        run: python -m py_compile scripts/research/luna_financial_profile_factor_v1.py scripts/research/test_luna_financial_profile_factor_v1.py
+      - name: Run factor unit tests
+        working-directory: scripts/research
+        run: python -m unittest test_luna_financial_profile_factor_v1.py -v
