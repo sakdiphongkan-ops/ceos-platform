@@ -1,0 +1,57 @@
+# LUNA Financial Profile Research v1 — 2026-12-08
+
+## Objective
+Test whether a point-in-time financial profile improves LUNA's Thai SET/mai paper-only strategy. This is a research branch and does not change the active signal, runtime, order planner, or paper/live gates.
+
+## Research basis
+The candidate uses publicly described fundamental factor families rather than any proprietary formula:
+- Piotroski F-Score: profitability, leverage/liquidity, and operating efficiency.
+- Fama–French profitability and conservative-investment factors.
+- Gross profitability / quality.
+- Value and momentum combination.
+- LUNA's existing price momentum, short-term reversal, volatility and liquidity features.
+
+Academic and official references:
+- Piotroski international evidence: https://link.springer.com/article/10.1057/s41260-020-00157-2
+- Fama–French profitability/investment: https://www.sciencedirect.com/science/article/pii/S0304405X06001164
+- SET Company Fundamental Data: https://www.set.or.th/app/online-data/fundamental-data
+- SET Financial Statement service: https://www.set.or.th/app/online-data/financial-statement
+
+## Candidate Financial Profile score
+All features are transformed into cross-sectional percentile ranks (0–1) within the same date and PIT sector/industry group. Lower-is-better features are reverse-ranked. The initial profile is:
+
+- Quality (25%): ROIC, ROE, ROA, gross margin, net margin, CFO margin.
+- Safety (30%): FCF yield, interest coverage, current ratio; lower debt/equity and net-debt/EBITDA.
+- Value (20%): earnings yield, FCF yield, lower P/B.
+- Growth (25%): EPS growth, revenue growth, net-income growth.
+
+The profile score is a weighted mean of available domain scores, with domain-weight re-normalization only when at least 3 domains are present. Require at least 65% feature coverage and at least 50% coverage in each used domain. Groups smaller than 8 securities are not scored; no market-wide fallback is allowed because it would mix sector accounting regimes.
+
+## Formula candidates
+1. FP_FILTER_M1: Financial Profile percentile >= 65th percentile; then use the existing LUNA M1 entry/exit logic unchanged.
+2. FP_MOM_REV: 55% Financial Profile rank + 30% 120-session momentum rank + 15% short-term reversal rank (reverse MOM_20).
+3. FP_DEFENSIVE: 65% Financial Profile rank + 20% 120-session momentum rank + 15% low-volatility rank.
+
+These are hypotheses, not promoted or validated strategies. Keep the current LUNA baseline as the control.
+
+## Data integrity / PIT
+- Use available_at <= decision_ts; never use asOfDate, fiscal period, or retrieval time as availability.
+- Prefer SET Last Update Date/04:00 BKK availability helper or source publication timestamp; trade no earlier than the next eligible trading session.
+- Preserve restatements as separate versions; only the version available at the historical decision date is eligible.
+- Use historical security master, symbol changes, corporate actions, delisted securities, and universe membership as of each date.
+- Price and fundamentals must be joined by symbol and timestamp using backward as-of logic.
+- No current financial profile may be backfilled across historical dates.
+
+## Test sequence
+1. Data-contract tests: no future available_at, revision selection, duplicate symbol-period, and missing/invalid financials.
+2. Cross-sectional factor tests: sector rank direction, missingness, coverage threshold, small-group rejection, deterministic output.
+3. TRAIN/DEV formula tournament only.
+4. Walk-forward OOS and frozen HOLDOUT remain untouched; no parameter tuning on either.
+5. Compare baseline, profile filter, profile+momentum/reversal and profile+defensive variants using identical universe, rebalance dates, execution assumptions, and costs.
+6. Report gross/net return, geometric monthly return, max drawdown, Sharpe/Sortino, hit rate, turnover, capacity/liquidity, IC/ICIR, quintile spread, cost stress 0/20/45/60 bps one-way, and benchmark-relative return.
+7. Promotion requires positive OOS and frozen holdout after realistic costs, stable K/sector/universe perturbations, fresh-seed replication, adequate coverage, and no leakage. The existing 7% geometric monthly hurdle is a research target only, not a guarantee or a reason to relax gates.
+
+## Current execution status
+- Research design created on a dedicated branch.
+- This environment did not expose a usable SET API credential or a runnable LUNA data/runtime session, so no Thai-stock historical financial-profile backtest is claimed as completed.
+- Next required input is an actual PIT-normalized financial panel with coverage manifest plus price/universe panel; then run the existing LUNA research tournament and save an immutable evidence bundle.
