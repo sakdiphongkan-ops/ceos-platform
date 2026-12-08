@@ -1,3 +1,5 @@
+> **Current LUNA status and operating instructions:** use the [LUNA Project Control Center](../docs/luna/PROJECT_CONTROL_CENTER.md). This README contains historical implementation notes; its THB 1,000,000 capital example and Railway → Supabase → Vercel architecture are not the current v1.5 pilot configuration. The current pilot is THB 30,000, paper-only. Confirm current gates before following any operational instructions here.
+
 # LUNA-TH1H
 
 Paper-trading infrastructure for an auditable SET/mai intraday experiment.

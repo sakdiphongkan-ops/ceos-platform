@@ -1,3 +1,5 @@
+> **Canonical LUNA status, blockers and project backlog:** use the [LUNA Project Control Center](luna/PROJECT_CONTROL_CENTER.md). This file is only the UI/implementation contract; it is not a second project-status source.
+
 # LUNA Paper Trading Control Room — Implementation Contract
 
 ## Goal
