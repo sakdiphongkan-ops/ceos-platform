@@ -1,6 +1,6 @@
 # LUNA — Single Project Control Center
 
-**As-of:** 2026-12-03 12:48 Asia/Bangkok  
+**As-of:** 2026-12-08 — latest production audit (Asia/Bangkok)  
 **Project:** LUNA SET/mai 15-minute automated paper-trading system  
 **Canonical strategy under test:** `luna-th1h-v1.5.0-qualitygate-research`  
 **Pilot capital:** THB 30,000 (simulated only)  
