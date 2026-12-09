@@ -57,3 +57,27 @@ Deno.test("invalid NDJSON wrapper is rejected", () => {
   }
   if (!failed) throw new Error("Invalid table kind was accepted");
 });
+
+Deno.test("SQL migration verifies exported payload semantics before manifest approval", async () => {
+  const migration = await Deno.readTextFile(
+    new URL("../../migrations/20261209190000_luna_monthly_factor_archive_ndjson_v2.sql", import.meta.url),
+  );
+  if (!migration.includes("luna_validate_monthly_factor_archive_ndjson_v2")) {
+    throw new Error("PostgreSQL payload validator is missing");
+  }
+  if (!migration.includes("md5(coalesce(string_agg(to_jsonb(typed_rows)::text")) {
+    throw new Error("Validator does not hash typed PostgreSQL rows");
+  }
+  if (!migration.includes("luna_restore_monthly_factor_archive_ndjson_v2")) {
+    throw new Error("Atomic NDJSON restore function is missing");
+  }
+  if (!migration.includes("RESTORE_POST_INSERT_SOURCE_SIGNATURE_MISMATCH")) {
+    throw new Error("Restore post-insert source-signature guard is missing");
+  }
+  if (/\\b(TRUNCATE|DROP)\\s+(TABLE|INDEX)\\b/i.test(migration)) {
+    throw new Error("Archive v3 migration must not truncate or drop source data");
+  }
+  if (/DELETE\\s+FROM\\s+public\\.luna_research_prices/i.test(migration)) {
+    throw new Error("Archive v3 migration must not delete Raw Historical Prices");
+  }
+});
