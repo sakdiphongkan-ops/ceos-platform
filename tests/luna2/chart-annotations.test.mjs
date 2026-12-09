@@ -71,6 +71,8 @@ test("chart draws are anchored by chart time and price and persist through the a
   assert.match(chart, /"trend", "ray", "horizontal", "vertical", "rectangle"/);
   assert.match(chart, /strokeWidth=\{16\}/);
   assert.match(chart, /r=\{13\}/);
+  assert.match(chart, /snapToOhlc/);
+  assert.match(chart, /nearest\.open, nearest\.high, nearest\.low, nearest\.close/);
 });
 
 test("market chart keeps the SETTRADE OHLC source contract and 500-bar scrollback", () => {
