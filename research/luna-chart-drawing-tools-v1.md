@@ -113,7 +113,7 @@ Committed on `research/chart-drawing-tools-v1-20261209`:
 
 - Added and pinned `lightweight-charts@5.3.0`; chart code loads dynamically in the browser to avoid server-side rendering of the browser-only library.
 - Replaced the static SVG candles in `app/luna/market-history-panel.tsx` with the interactive candlestick chart component while retaining the existing validated SETTRADE historical-bar API.
-- Added toolbar tools for select/move, trend line, ray, horizontal support/resistance, vertical time marker and rectangle price zone.
+- Added toolbar tools for select/move, trend line, ray, horizontal support/resistance, vertical time marker and rectangle price zone. Optional Snap to OHLC magnet mode anchors new/edit points to the nearest candle's actual Open, High, Low or Close; it can be toggled off.
 - Drawings are anchored to time and price. The renderer maps time through `timeToIndex` + `logicalToCoordinate` and price through the series price-scale APIs, rather than storing screen pixels. The user can select and drag a drawing or its anchors; Delete removes the selected drawing, and Clear All removes drawings for the current symbol/timeframe. Transparent hit-strokes and enlarged anchor targets improve pointer/touch selection.
 - The panel requests up to 500 source-verified bars from the existing bounded API. The chart opens on the latest 96 by default; users can zoom/scroll back through the loaded window. On automatic refresh, the chart follows the latest bar only if the user was already near the right edge, otherwise it preserves the user's historical viewport.
 - Drawings are persisted through `/api/luna/chart-annotations`, with `getLunaUser()` session verification on every request. API reads/writes are filtered by the verified `user_id`, symbol and interval; the service-role key remains server-only.
@@ -132,7 +132,7 @@ This is a review prototype only. It has not been deployed to the live LUNA appli
 
 1. **Renderer migration:** create a client-only Lightweight Charts component; convert validated OHLC bars to the v5 candlestick series format; preserve symbol, interval, source, fetched-at and stale-data indicators.
 2. **Chart navigation:** initial resize handling, crosshair, scroll/zoom, 500-bar bounded history and viewport preservation are implemented. Still verify the actual SETTRADE gateway returns the requested history depth for each timeframe before promising longer lookbacks.
-3. **Drawing primitives:** first release implements trend, ray, horizontal, vertical and rectangle tools with time/price anchors. OHLC magnet snapping and Fibonacci/channel tools remain future work.
+3. **Drawing primitives:** first release implements trend, ray, horizontal, vertical and rectangle tools with time/price anchors. Optional OHLC magnet snapping is implemented; Fibonacci/channel tools remain future work.
 4. **Editing UX:** selection, endpoint/body dragging, delete, clear-all, escape/cancel and enlarged touch hit targets are implemented. Undo/redo and user-configurable styles remain future work.
 5. **Persistence:** implemented with a separate table and service-role-only RLS behind a session-verified API; saved sets are scoped by user + symbol + interval.
 6. **Indicator pane:** add Financial Profile score/subscores separately from the price scale only when the historical PIT score series is available.
