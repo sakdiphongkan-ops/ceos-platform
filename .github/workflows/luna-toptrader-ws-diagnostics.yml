@@ -9,7 +9,7 @@ on:
       - "data/contracts/luna_toptrader_ws_coverage_runbook_v1.md"
       - ".github/workflows/luna-toptrader-ws-diagnostics.yml"
   pull_request:
-    branches: [master]
+    branches: [master, research/financial-profile-v1-20261208]
     paths:
       - "supabase/functions/luna-toptrader-ws-ingest/**"
       - "supabase/migrations/202610280003_luna_toptrader_ingest_telemetry.sql"
