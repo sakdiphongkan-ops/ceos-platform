@@ -17,6 +17,25 @@ Deno.test("query and message subscription can be isolated in diagnostic-only mod
   assertEquals(normalizeSubscriptionMode("message"), "message");
 });
 
+Deno.test("query-string-only chunks do not report an explicit subscribe frame", () => {
+  const summary = summarizeWsChunk({
+    chunkIndex: 1,
+    requestedSymbols: ["PTT", "KBANK"],
+    subscriptionMode: "query",
+    opened: true,
+    explicitSubscribeSent: false,
+    frameMessages: 0,
+    tickSymbols: 0,
+    bookSymbols: 0,
+    metrics: emptyWsChunkMetrics(),
+    errors: [],
+  });
+
+  assertEquals(summary.query, true);
+  assertEquals(summary.subscribe, false);
+  assertEquals(summary.errors, []);
+});
+
 Deno.test("chunk summary exposes event rejection counts without quote payloads", () => {
   const metrics = emptyWsChunkMetrics();
   metrics.tickFrames = 12;
