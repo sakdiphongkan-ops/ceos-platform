@@ -129,8 +129,15 @@ export default function MarketHistoryPanel() {
 
   useEffect(() => {
     if (!source || error) return;
-    const timer = window.setInterval(() => { void load(); }, 60_000);
-    return () => window.clearInterval(timer);
+    const refreshWhenVisible = () => {
+      if (document.visibilityState === "visible") void load();
+    };
+    window.addEventListener("focus", refreshWhenVisible);
+    document.addEventListener("visibilitychange", refreshWhenVisible);
+    return () => {
+      window.removeEventListener("focus", refreshWhenVisible);
+      document.removeEventListener("visibilitychange", refreshWhenVisible);
+    };
   }, [error, load, source]);
 
   const latest = bars[bars.length - 1];
