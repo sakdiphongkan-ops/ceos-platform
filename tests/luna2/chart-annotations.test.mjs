@@ -65,3 +65,25 @@ test("market chart keeps the existing verified SETTRADE OHLC source contract", (
   assert.match(panel, /LunaDrawingChart/);
   assert.match(panel, /fetchMarketBars\\(symbol, interval, 500\\)/);
 });
+
+test("temporary authenticated table grants were rolled back to server-only access", () => {
+  const temporary = read("supabase/migrations/20261209013022_luna_chart_annotation_authenticated_owner_rls_v1_20261209.sql");
+  const rollback = read("supabase/migrations/20261209013238_luna_chart_annotation_restore_service_role_only_v1_20261209.sql");
+
+  assert.match(temporary, /to authenticated/i);
+  assert.match(temporary, /auth\.uid\(\).*user_id/s);
+  assert.match(rollback, /drop policy if exists .*owner_select/i);
+  assert.match(rollback, /drop policy if exists .*owner_insert/i);
+  assert.match(rollback, /drop policy if exists .*owner_update/i);
+  assert.match(rollback, /revoke select, insert, update .* from authenticated/i);
+  assert.doesNotMatch(rollback, /grant .* authenticated/i);
+});
+
+test("annotation load/save is account-scoped and does not write before initial load", () => {
+  const chart = read("app/luna/luna-drawing-chart.tsx");
+  assert.match(chart, /const annotationsReady = serverReadyKey === storageKey/);
+  assert.match(chart, /dirtyVersion === 0\) return/);
+  assert.match(chart, /const markDirty = useCallback/);
+  assert.match(chart, /saveRevision === dirtyVersion/);
+  assert.match(chart, /disabled=\{!annotationsReady\}/);
+});
