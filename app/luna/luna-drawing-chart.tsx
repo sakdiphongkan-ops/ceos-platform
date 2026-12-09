@@ -720,7 +720,16 @@ export default function LunaDrawingChart({
         <strong>{visibleDrawings.length} เส้น</strong>
       </div>
 
-      <div className="luna-lwc-stage" onPointerMove={() => refreshOverlay()} onWheel={() => refreshOverlay()}>
+      <div
+        className="luna-lwc-stage"
+        onPointerDown={(event) => {
+          if (activeTool === "select" && (event.target as HTMLElement).closest(".luna-lwc-host")) {
+            setSelectedId(null);
+          }
+        }}
+        onPointerMove={() => refreshOverlay()}
+        onWheel={() => refreshOverlay()}
+      >
         <div ref={chartHostRef} className="luna-lwc-host" />
         {chartReady && overlaySize.width > 0 && (
           <svg
