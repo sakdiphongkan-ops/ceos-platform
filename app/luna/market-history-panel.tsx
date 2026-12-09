@@ -159,13 +159,28 @@ export default function MarketHistoryPanel() {
       <div className="market-history-toolbar">
         <label className="market-history-symbol">
           <span>Symbol</span>
-          <select value={symbol} onChange={(event) => setSymbol(event.target.value)} aria-label="Select Thai equity symbol">
+          <select value={symbol} onChange={(event) => {
+            const nextSymbol = event.target.value;
+            if (nextSymbol !== symbol) {
+              setBars([]);
+              setSource(null);
+              setFetchedAt(null);
+              setSymbol(nextSymbol);
+            }
+          }} aria-label="Select Thai equity symbol">
             {SYMBOLS.map((item) => <option key={item} value={item}>{item}</option>)}
           </select>
         </label>
         <div className="market-history-intervals" role="group" aria-label="Candle timeframe">
           {INTERVALS.map((item) => (
-            <button key={item.value} type="button" className={interval === item.value ? "active" : ""} onClick={() => setInterval(item.value)}>
+            <button key={item.value} type="button" className={interval === item.value ? "active" : ""} onClick={() => {
+                if (item.value !== interval) {
+                  setBars([]);
+                  setSource(null);
+                  setFetchedAt(null);
+                  setInterval(item.value);
+                }
+              }}>
               {item.label}
             </button>
           ))}
