@@ -537,7 +537,7 @@ export default function LunaDrawingChart({
         </g>;
       }
       if (drawing.type === "vertical") {
-        const x = drawing.points[0] ? chartApiRef.current?.timeScale().timeToCoordinate(drawing.points[0].time) : null;
+        const x = drawing.points[0] ? chartApiRef.current?.timeScale().timeToCoordinate(drawing.points[0].time as any) : null;
         if (x === null || x === undefined) return null;
         return <g key={drawing.id} data-drawing-id={drawing.id}>
           <line x1={x} y1={0} x2={x} y2={overlaySize.height} {...common} strokeDasharray="5 4" pointerEvents={isPreview ? "none" : "stroke"} data-drawing-id={drawing.id} />
