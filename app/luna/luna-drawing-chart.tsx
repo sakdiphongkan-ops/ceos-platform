@@ -1,10 +1,6 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import {
-  CandlestickSeries,
-  createChart,
-} from "lightweight-charts";
 import type { LunaHistoricalBar } from "../../lib/luna-client";
 import {
   ArrowUpRight,
@@ -117,6 +113,7 @@ export default function LunaDrawingChart({
   const [previewPoint, setPreviewPoint] = useState<Anchor | null>(null);
   const [overlaySize, setOverlaySize] = useState({ width: 0, height: 320 });
   const [renderTick, setRenderTick] = useState(0);
+  const chartKeyRef = useRef("");
   const [notice, setNotice] = useState("เลือกเครื่องมือแล้วลากบนกราฟเพื่อวาดเส้น");
 
   const storageKey = `${STORAGE_PREFIX}${symbol}:${interval}`;
@@ -144,7 +141,9 @@ export default function LunaDrawingChart({
       const host = chartHostRef.current;
       if (!host) return;
       try {
-        const chart = createChart(host, {
+        const lightweightCharts = await import("lightweight-charts");
+        if (cancelled) return;
+        const chart = lightweightCharts.createChart(host, {
           autoSize: true,
           height: 320,
           layout: {
@@ -197,7 +196,7 @@ export default function LunaDrawingChart({
             },
           },
         });
-        const series = chart.addSeries(CandlestickSeries, {
+        const series = chart.addSeries(lightweightCharts.CandlestickSeries, {
           upColor: "#527354",
           downColor: "#9a4942",
           borderUpColor: "#527354",
@@ -230,6 +229,7 @@ export default function LunaDrawingChart({
           .sort((a, b) => a.time - b.time);
         series.setData(data);
         chart.timeScale().fitContent();
+        chartKeyRef.current = `${symbol}:${interval}`;
 
         const onRangeChange = () => refreshOverlay();
         chart.timeScale().subscribeVisibleLogicalRangeChange(onRangeChange);
@@ -256,6 +256,7 @@ export default function LunaDrawingChart({
       chartApiRef.current?.remove();
       chartApiRef.current = null;
       candleSeriesRef.current = null;
+      chartKeyRef.current = "";
       setChartReady(false);
     };
   }, [refreshOverlay]);
@@ -279,7 +280,11 @@ export default function LunaDrawingChart({
       )
       .sort((a, b) => a.time - b.time);
     series.setData(data);
-    chart.timeScale().fitContent();
+    const nextChartKey = `${symbol}:${interval}`;
+    if (chartKeyRef.current !== nextChartKey) {
+      chart.timeScale().fitContent();
+      chartKeyRef.current = nextChartKey;
+    }
     refreshOverlay();
   }, [bars, symbol, interval, chartReady, refreshOverlay]);
 
