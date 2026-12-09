@@ -11,7 +11,7 @@ Captured from the active Supabase project on 2026-12-09 (Asia/Bangkok). The SHA-
 
 - REST market ingest: fix the priority poll guard. The deployed condition `minute % 5 === 1` matched every configured priority minute. It now skips only full-universe minutes by using `isFullUniverseSweepMinute(minute)` (`minute % 15 === 1`).
 - WebSocket diagnostics: add a `priority_chunk` boolean to each chunk summary. This is telemetry only and does not affect event collection, Tick/Book parity, freshness, or acceptance.
-- The WebSocket holdings lookup retains the deployed `.retry(false)` behavior. The active deployed WS v20 entrypoint is otherwise mirrored without behavioral changes.
+- The WebSocket holdings lookup retains the deployed `.gt("qty",0)`, ordering, and `.retry(false)` runtime behavior. The repository splits the query builder and uses a narrowly-scoped TypeScript compatibility assertion because the CI SDK types do not declare the deployed runtime method; query semantics are unchanged.
 - `quote-freshness.mjs` is copied unchanged. `priority-symbols.mjs` adds the tested full-sweep-minute predicate next to the existing queue-priority helper.
 
 ## Priority polling schedule evidence
