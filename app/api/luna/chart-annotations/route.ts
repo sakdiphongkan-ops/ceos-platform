@@ -1,5 +1,3 @@
-"use server";
-
 import { NextResponse } from "next/server";
 import { getLunaUser } from "../../../../lib/luna2/auth";
 import { createAdminClient } from "../../../../lib/supabase/admin";
