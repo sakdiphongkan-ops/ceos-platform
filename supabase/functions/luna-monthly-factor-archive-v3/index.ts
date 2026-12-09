@@ -27,8 +27,14 @@ function json(body: unknown, status = 200) {
   });
 }
 
+function ownedArrayBuffer(bytes: Uint8Array): ArrayBuffer {
+  const buffer = new ArrayBuffer(bytes.byteLength);
+  new Uint8Array(buffer).set(bytes);
+  return buffer;
+}
+
 async function sha256(bytes: Uint8Array): Promise<string> {
-  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  const digest = await crypto.subtle.digest("SHA-256", ownedArrayBuffer(bytes));
   return Array.from(new Uint8Array(digest)).map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
@@ -62,14 +68,14 @@ async function ensurePrivateBucket() {
 
 async function gzip(raw: Uint8Array): Promise<Uint8Array> {
   const output = await new Response(
-    new Blob([raw]).stream().pipeThrough(new CompressionStream("gzip")),
+    new Blob([ownedArrayBuffer(raw)]).stream().pipeThrough(new CompressionStream("gzip")),
   ).arrayBuffer();
   return new Uint8Array(output);
 }
 
 async function gunzip(compressed: Uint8Array): Promise<Uint8Array> {
   const output = await new Response(
-    new Blob([compressed]).stream().pipeThrough(new DecompressionStream("gzip")),
+    new Blob([ownedArrayBuffer(compressed)]).stream().pipeThrough(new DecompressionStream("gzip")),
   ).arrayBuffer();
   return new Uint8Array(output);
 }
@@ -230,7 +236,7 @@ async function archiveMonth(monthEnd: string) {
   // Do not overwrite an object that might already be part of a verified archive.
   const upload = await supabase.storage.from(BUCKET).upload(
     objectPath,
-    new Blob([compressed], { type: "application/gzip" }),
+    new Blob([ownedArrayBuffer(compressed)], { type: "application/gzip" }),
     { upsert: false, contentType: "application/gzip", cacheControl: "0" },
   );
   if (upload.error) throw new Error("ARCHIVE_UPLOAD_FAILED: " + upload.error.message);
