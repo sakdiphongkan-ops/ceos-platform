@@ -1,0 +1,36 @@
+name: LUNA chart drawing prototype CI
+
+on:
+  push:
+    branches:
+      - research/chart-drawing-tools-v1-20261209
+    paths:
+      - "app/luna/**"
+      - "app/globals.css"
+      - "package.json"
+      - ".github/workflows/luna-chart-drawing-prototype-ci.yml"
+  pull_request:
+    branches:
+      - master
+    paths:
+      - "app/luna/**"
+      - "app/globals.css"
+      - "package.json"
+
+permissions:
+  contents: read
+
+jobs:
+  typecheck:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+      - name: Run TypeScript check
+        run: npx tsc --noEmit
