@@ -236,7 +236,11 @@ export default function LunaDrawingChart({
           )
           .sort((a, b) => a.time - b.time);
         series.setData(data);
-        chart.timeScale().fitContent();
+        if (data.length > 96) {
+          chart.timeScale().setVisibleLogicalRange({ from: data.length - 96, to: data.length - 1 });
+        } else {
+          chart.timeScale().fitContent();
+        }
         chartKeyRef.current = `${symbol}:${interval}`;
 
         const onRangeChange = () => refreshOverlay();
@@ -293,12 +297,18 @@ export default function LunaDrawingChart({
         [bar.open, bar.high, bar.low, bar.close].every((value) => Number.isFinite(value) && value > 0)
       )
       .sort((a, b) => a.time - b.time);
-    series.setData(data);
     const nextChartKey = `${symbol}:${interval}`;
-    if (chartKeyRef.current !== nextChartKey) {
-      chart.timeScale().fitContent();
-      chartKeyRef.current = nextChartKey;
+    const visibleRange = chart.timeScale().getVisibleLogicalRange();
+    const wasFollowingLatest = !visibleRange || (data.length - 1 - visibleRange.to) <= 2;
+    series.setData(data);
+    if (chartKeyRef.current !== nextChartKey || wasFollowingLatest) {
+      if (data.length > 96) {
+        chart.timeScale().setVisibleLogicalRange({ from: data.length - 96, to: data.length - 1 });
+      } else {
+        chart.timeScale().fitContent();
+      }
     }
+    chartKeyRef.current = nextChartKey;
     refreshOverlay();
   }, [bars, symbol, interval, chartReady, refreshOverlay]);
 
