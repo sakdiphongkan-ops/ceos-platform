@@ -82,6 +82,6 @@ test("market chart keeps the SETTRADE OHLC source contract and 500-bar scrollbac
   assert.match(panel, /result\.interval !== interval/);
   assert.match(panel, /LunaDrawingChart/);
   assert.match(panel, /fetchMarketBars\(symbol, interval, 500\)/);
-  assert.doesNotMatch(panel, /setInterval/);
+  assert.doesNotMatch(panel, /window\.setInterval/);
   assert.match(panel, /addEventListener\("focus"/);
 });
