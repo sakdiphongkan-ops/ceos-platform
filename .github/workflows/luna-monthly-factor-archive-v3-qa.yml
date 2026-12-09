@@ -24,7 +24,7 @@ jobs:
           deno-version: v2.x
 
       - name: Type-check archive worker
-        run: deno check supabase/functions/luna-monthly-factor-archive-v3/index.ts
+        run: deno check --node-modules-dir=auto supabase/functions/luna-monthly-factor-archive-v3/index.ts
 
       - name: Run raw NDJSON and numeric-lexeme tests
         run: deno test --allow-read supabase/functions/luna-monthly-factor-archive-v3/archive-format.test.ts
