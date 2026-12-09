@@ -119,6 +119,7 @@ export default function LunaDrawingChart({
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [serverReadyKey, setServerReadyKey] = useState("");
   const [saveStatus, setSaveStatus] = useState("กำลังโหลดเส้นจากบัญชี");
+  const [dirtyVersion, setDirtyVersion] = useState(0);
   const [preview, setPreview] = useState<Preview | null>(null);
   const [previewPoint, setPreviewPoint] = useState<Anchor | null>(null);
   const [overlaySize, setOverlaySize] = useState({ width: 0, height: 320 });
@@ -127,7 +128,8 @@ export default function LunaDrawingChart({
   const [notice, setNotice] = useState("เลือกเครื่องมือแล้วลากบนกราฟเพื่อวาดเส้น");
 
   const storageKey = `${symbol}:${interval}`;
-  const visibleDrawings = serverReadyKey === storageKey ? drawings : [];
+  const annotationsReady = serverReadyKey === storageKey;
+  const visibleDrawings = annotationsReady ? drawings : [];
   const refreshOverlay = useCallback(() => {
     const chart = chartApiRef.current;
     const host = chartHostRef.current;
@@ -309,6 +311,7 @@ export default function LunaDrawingChart({
     setSelectedId(null);
     setPreview(null);
     setPreviewPoint(null);
+    setDirtyVersion(0);
     setSaveStatus("กำลังโหลดเส้นจากบัญชี");
 
     const query = new URLSearchParams({ symbol, interval });
@@ -338,13 +341,14 @@ export default function LunaDrawingChart({
   // Persist the complete annotation set after a short debounce to avoid a request
   // for every pointer-move while a user is dragging an anchor.
   useEffect(() => {
-    if (serverReadyKey !== storageKey) return;
+    if (serverReadyKey !== storageKey || dirtyVersion === 0) return;
     const controller = new AbortController();
+    const saveRevision = dirtyVersion;
     setSaveStatus("มีการเปลี่ยนแปลง · กำลังบันทึก");
     const timer = window.setTimeout(async () => {
       try {
         const response = await fetch("/api/luna/chart-annotations", {
-          method: "PUT",
+          method: "POST",
           credentials: "same-origin",
           cache: "no-store",
           headers: { "Content-Type": "application/json" },
@@ -355,7 +359,9 @@ export default function LunaDrawingChart({
         if (!response.ok || payload?.ok !== true) {
           throw new Error(payload?.error ?? "บันทึกเส้นไม่สำเร็จ");
         }
-        setSaveStatus("บันทึกเส้นไว้ในบัญชีแล้ว");
+        if (!controller.signal.aborted && saveRevision === dirtyVersion) {
+          setSaveStatus("บันทึกเส้นไว้ในบัญชีแล้ว");
+        }
       } catch (error) {
         if (controller.signal.aborted) return;
         setSaveStatus(error instanceof Error ? error.message : "บันทึกเส้นไม่สำเร็จ");
@@ -366,7 +372,7 @@ export default function LunaDrawingChart({
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [drawings, interval, serverReadyKey, storageKey, symbol]);
+  }, [dirtyVersion, drawings, interval, serverReadyKey, storageKey, symbol]);
 
   const pointFromClient = useCallback((clientX: number, clientY: number): Anchor | null => {
     const host = chartHostRef.current;
@@ -393,6 +399,8 @@ export default function LunaDrawingChart({
     return { x, y };
   }, []);
 
+  const markDirty = useCallback(() => setDirtyVersion((value) => value + 1), []);
+
   const addDrawing = useCallback((type: Exclude<Tool, "select">, points: Anchor[]) => {
     const drawing: Drawing = {
       id: drawingId(),
@@ -402,11 +410,12 @@ export default function LunaDrawingChart({
       createdAt: new Date().toISOString(),
     };
     setDrawings((current) => [...current, drawing]);
+    markDirty();
     setSelectedId(drawing.id);
     setPreview(null);
     setPreviewPoint(null);
     setNotice("เพิ่มเส้นแล้ว · กำลังบันทึกลงบัญชี");
-  }, []);
+  }, [markDirty]);
 
   const pointerDragRef = useRef<{
     startClientX: number;
@@ -421,6 +430,7 @@ export default function LunaDrawingChart({
   const updateEditedDrawing = useCallback((state: EditState, current: Anchor) => {
     const timeDelta = current.time - state.start.time;
     const priceDelta = current.price - state.start.price;
+    markDirty();
     setDrawings((items) => items.map((drawing) => {
       if (drawing.id !== state.id) return drawing;
       if (state.mode === "anchor") {
@@ -439,7 +449,7 @@ export default function LunaDrawingChart({
       });
       return { ...drawing, points };
     }));
-  }, []);
+  }, [markDirty]);
 
   const handlePointerDown = useCallback((event: ReactPointerEvent<SVGSVGElement>) => {
     if (activeTool === "select") {
@@ -551,9 +561,10 @@ export default function LunaDrawingChart({
   const deleteSelected = useCallback(() => {
     if (!selectedId) return;
     setDrawings((items) => items.filter((drawing) => drawing.id !== selectedId));
+    markDirty();
     setSelectedId(null);
     setNotice("ลบเส้นที่เลือกแล้ว");
-  }, [selectedId]);
+  }, [markDirty, selectedId]);
 
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
@@ -665,6 +676,7 @@ export default function LunaDrawingChart({
               className={activeTool === tool.id ? "active" : ""}
               title={tool.title}
               aria-pressed={activeTool === tool.id}
+              disabled={!annotationsReady}
               onClick={() => {
                 cancelDraft();
                 setActiveTool(tool.id);
@@ -677,15 +689,16 @@ export default function LunaDrawingChart({
           ))}
         </div>
         <div className="luna-drawing-actions">
-          <button type="button" onClick={deleteSelected} disabled={!selectedId} title="ลบเส้นที่เลือก">
+          <button type="button" onClick={deleteSelected} disabled={!annotationsReady || !selectedId} title="ลบเส้นที่เลือก">
             <Trash2 size={15} /><span>ลบ</span>
           </button>
           <button type="button" onClick={() => {
             if (!visibleDrawings.length) return;
             setDrawings([]);
+            markDirty();
             setSelectedId(null);
             setNotice("ลบเส้นทั้งหมดของหุ้นและ Timeframe นี้แล้ว");
-          }} disabled={!visibleDrawings.length} title="ลบเส้นทั้งหมดของกราฟนี้">
+          }} disabled={!annotationsReady || !visibleDrawings.length} title="ลบเส้นทั้งหมดของกราฟนี้">
             <RotateCcw size={15} /><span>ล้างทั้งหมด</span>
           </button>
         </div>
@@ -693,7 +706,7 @@ export default function LunaDrawingChart({
 
       <div className="luna-drawing-instruction">
         <span>{activeTool === "select" ? <MousePointer2 size={13} /> : <Circle size={10} />}</span>
-        <span>{notice}</span>
+        <span>{annotationsReady ? notice : saveStatus}</span>
         <strong>{visibleDrawings.length} เส้น</strong>
       </div>
 
@@ -702,7 +715,7 @@ export default function LunaDrawingChart({
         {chartReady && overlaySize.width > 0 && (
           <svg
             className={"luna-drawing-overlay " + (activeTool === "select" ? "select-mode" : "draw-mode")}
-            style={{ width: overlaySize.width, height: overlaySize.height }}
+            style={{ width: overlaySize.width, height: overlaySize.height, pointerEvents: annotationsReady ? undefined : "none" }}
             viewBox={`0 0 ${overlaySize.width} ${overlaySize.height}`}
             onPointerDown={handlePointerDown}
             onPointerMove={handlePointerMove}
