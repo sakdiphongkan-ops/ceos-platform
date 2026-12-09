@@ -33,4 +33,4 @@ jobs:
       - name: Install dependencies
         run: npm install --no-audit --no-fund
       - name: Run TypeScript check
-        run: npx tsc --noEmit
+        run: npx tsc --noEmit -p tsconfig.chart-drawing.json
