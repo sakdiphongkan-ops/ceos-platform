@@ -79,7 +79,7 @@ export default function MarketHistoryPanel() {
     setLoading(true);
     setError(null);
     try {
-      const result = await fetchMarketBars(symbol, interval, 96);
+      const result = await fetchMarketBars(symbol, interval, 500);
       // Symbol/timeframe can change before an older response completes. Only the newest
       // request may update state, otherwise PTT data could appear under another symbol.
       if (requestId !== requestSequence.current) return;
