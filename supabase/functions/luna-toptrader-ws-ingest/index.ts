@@ -285,6 +285,7 @@ Deno.serve(async (req: Request) => {
       .from("luna_paper_live_positions")
       .select("symbol")
       .eq("experiment_code","LUNA-PAPER-LIVE-15M-V15-PILOT")
+      .gt("qty",0)
       .order("symbol",{ascending:true})
       .retry(false);
     if(heldResult.error) return json({
