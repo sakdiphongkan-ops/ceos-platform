@@ -1,7 +1,7 @@
 name: LUNA TopTrader WebSocket diagnostics
 on:
   push:
-    branches: [master]
+    branches: [master, research/toptrader-ws-coverage-audit-v1-20261209]
     paths:
       - "supabase/functions/luna-toptrader-ws-ingest/**"
       - "supabase/migrations/202610280003_luna_toptrader_ingest_telemetry.sql"
