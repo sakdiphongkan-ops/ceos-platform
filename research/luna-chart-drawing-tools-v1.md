@@ -151,11 +151,11 @@ This is a review prototype only. It has not been deployed to the live LUNA appli
 
 ## Risks / open checks
 
-- The current endpoint returns a maximum of 500 bars and the panel currently requests 96 / renders 72. Longer line drawings need enough historical bars to show both anchors.
+- The history endpoint is bounded at 500 bars and the panel requests 500. The chart initially displays the latest 96, with horizontal scroll/zoom through the loaded window. On refresh it follows the latest bar only if the user was already near the right edge; otherwise it preserves the historical viewport.
 - Intraday timestamps need a single, consistent UTC representation while labels display Asia/Bangkok. Never persist local formatted date strings as the anchor.
 - SET price adjustments, corporate actions and symbol changes can affect whether a historical anchor matches an adjusted or unadjusted series. The drawing metadata should record the price basis/version used.
 - The current SETTRADE history gateway's actual depth and interval support must be verified before promising long lookbacks.
-- The new annotation table must be staged with its own migration and RLS review; no production schema mutation is part of this research branch.
+- The annotation table and service-role-only policy are already applied in the connected LUNA Supabase project and tracked in migrations. The table has no direct `anon` / `authenticated` privileges, and no trading tables or execution controls were modified.
 - Third-party packages advertising large collections of TradingView-like drawing tools exist, but require independent maintenance, licence, security, API stability and mobile-interaction audits before adoption. The preferred baseline is LUNA-owned primitives based on the official Lightweight Charts API/examples.
 
 ## Primary technical references
