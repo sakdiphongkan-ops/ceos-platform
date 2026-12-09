@@ -239,6 +239,9 @@ BEGIN
   IF v_factor_rows = 0 OR v_rank_rows = 0 THEN
     RAISE EXCEPTION 'ARCHIVE_PAYLOAD_MUST_CONTAIN_FACTORS_AND_RANKS';
   END IF;
+  IF v_factor_rows + v_rank_rows <> v_total_rows THEN
+    RAISE EXCEPTION 'ARCHIVE_PAYLOAD_CONTAINS_UNCLASSIFIED_ROWS';
+  END IF;
   IF v_factor_rows <> v_factor_distinct OR v_rank_rows <> v_rank_distinct THEN
     RAISE EXCEPTION 'ARCHIVE_PAYLOAD_DUPLICATE_PRIMARY_KEY';
   END IF;
