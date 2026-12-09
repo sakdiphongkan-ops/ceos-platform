@@ -281,13 +281,16 @@ Deno.serve(async (req: Request) => {
     // Prioritize carried-forward paper holdings without weakening any quote/Book gate.
     // This ensures the scarce 7-second WebSocket sampling window is spent on risk-bearing
     // positions before the broad market universe.
-    const heldResult = await supabase
+    const heldQuery = supabase
       .from("luna_paper_live_positions")
       .select("symbol")
       .eq("experiment_code","LUNA-PAPER-LIVE-15M-V15-PILOT")
       .gt("qty",0)
-      .order("symbol",{ascending:true})
-      .retry(false);
+      .order("symbol",{ascending:true});
+    // The deployed runtime exposes retry(false), but the repository's Supabase
+    // type package does not declare it. Keep the runtime behavior and localize
+    // the compatibility assertion to this method call.
+    const heldResult = await (heldQuery as any).retry(false);
     if(heldResult.error) return json({
       ok:false,status:"HELD_POSITION_QUERY_FAILED",
       no_database_writes:true,no_orders_created:true,
@@ -295,10 +298,11 @@ Deno.serve(async (req: Request) => {
     },503);
 
     const activeSet = new Set(symbols);
-    const heldSymbols = [...new Set((heldResult.data??[])
-      .map((r:any)=>String(r.symbol??"").trim().toUpperCase())
-      .filter((s:string)=>/^[A-Z0-9._&-]{1,20}$/.test(s)))];
-    const prioritySymbols = heldSymbols.filter((s:string)=>activeSet.has(s));
+    const heldRows = (heldResult.data ?? []) as Array<{ symbol?: unknown }>;
+    const heldSymbols: string[] = [...new Set(heldRows
+      .map((r) => String(r.symbol ?? "").trim().toUpperCase())
+      .filter((symbol) => /^[A-Z0-9._&-]{1,20}$/.test(symbol)))];
+    const prioritySymbols: string[] = heldSymbols.filter((symbol) => activeSet.has(symbol));
     const prioritySet = new Set(prioritySymbols);
     const missingPrioritySymbols = heldSymbols.filter((s:string)=>!activeSet.has(s));
     const remainingSymbols = symbols.filter((s:string)=>!prioritySet.has(s));
