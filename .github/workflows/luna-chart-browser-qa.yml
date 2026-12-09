@@ -1,0 +1,67 @@
+name: LUNA chart browser QA — no local browser required
+
+on:
+  push:
+    branches:
+      - research/chart-drawing-tools-v1-20261209
+    paths:
+      - "app/luna/**"
+      - "app/api/luna/market-bars/**"
+      - "app/api/luna/chart-annotations/**"
+      - "tests/browser/luna-chart-drawing.spec.ts"
+      - "playwright.chart.config.ts"
+      - "package.json"
+      - "package-lock.json"
+      - ".github/workflows/luna-chart-browser-qa.yml"
+  pull_request:
+    branches:
+      - master
+      - research/financial-profile-v1-20261208
+    paths:
+      - "app/luna/**"
+      - "app/api/luna/market-bars/**"
+      - "app/api/luna/chart-annotations/**"
+      - "tests/browser/luna-chart-drawing.spec.ts"
+      - "playwright.chart.config.ts"
+      - "package.json"
+      - "package-lock.json"
+      - ".github/workflows/luna-chart-browser-qa.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  chart-browser-qa:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Install headless Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: Run chart interaction and persistence tests
+        env:
+          CI: "true"
+        run: npx playwright test --config=playwright.chart.config.ts
+
+      - name: Upload browser QA evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: luna-chart-browser-qa
+          path: |
+            test-results/
+            playwright-report/
+          if-no-files-found: ignore
+          retention-days: 7
