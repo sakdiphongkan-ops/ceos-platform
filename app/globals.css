@@ -1537,6 +1537,7 @@ body [tabindex]:focus-visible {
 .luna-shell .luna-drawing-overlay.select-mode{pointer-events:none;cursor:default}
 .luna-shell .luna-drawing-overlay.select-mode [data-drawing-id]{pointer-events:stroke;cursor:move}
 .luna-shell .luna-drawing-overlay.select-mode circle[data-drawing-id]{pointer-events:all;cursor:grab}
+.luna-shell .luna-drawing-overlay.select-mode rect[data-drawing-id]{pointer-events:all;cursor:move}
 .luna-shell .luna-chart-loading,.luna-shell .luna-chart-error{position:absolute;z-index:5;inset:0;display:grid;place-items:center;padding:18px;background:rgba(255,253,247,.9);color:#566156;font-size:12px;text-align:center}
 .luna-shell .luna-chart-error{color:#923d37}
 .luna-shell .luna-drawing-foot{display:flex;align-items:center;gap:6px 16px;flex-wrap:wrap;padding-top:10px;color:#657166;font-size:10px;line-height:1.5}
