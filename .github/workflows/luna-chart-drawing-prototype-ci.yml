@@ -6,16 +6,28 @@ on:
       - research/chart-drawing-tools-v1-20261209
     paths:
       - "app/luna/**"
+      - "app/api/luna/chart-annotations/**"
       - "app/globals.css"
+      - "lib/luna2/auth.ts"
+      - "lib/supabase/**"
       - "package.json"
+      - "tsconfig.chart-drawing.json"
+      - "supabase/migrations/**"
+      - "tests/luna2/chart-annotations.test.mjs"
       - ".github/workflows/luna-chart-drawing-prototype-ci.yml"
   pull_request:
     branches:
       - master
     paths:
       - "app/luna/**"
+      - "app/api/luna/chart-annotations/**"
       - "app/globals.css"
+      - "lib/luna2/auth.ts"
+      - "lib/supabase/**"
       - "package.json"
+      - "tsconfig.chart-drawing.json"
+      - "supabase/migrations/**"
+      - "tests/luna2/chart-annotations.test.mjs"
 
 permissions:
   contents: read
@@ -32,5 +44,7 @@ jobs:
           node-version: "20"
       - name: Install dependencies
         run: npm install --no-audit --no-fund
+      - name: Run focused architecture tests
+        run: node --test tests/luna2/chart-annotations.test.mjs
       - name: Run TypeScript check
         run: npx tsc --noEmit -p tsconfig.chart-drawing.json
