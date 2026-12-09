@@ -9,6 +9,7 @@ import {
   Crosshair,
   Minus,
   MousePointer2,
+  Magnet,
   RectangleHorizontal,
   RotateCcw,
   Trash2,
@@ -115,6 +116,7 @@ export default function LunaDrawingChart({
   const [chartReady, setChartReady] = useState(false);
   const [chartError, setChartError] = useState("");
   const [activeTool, setActiveTool] = useState<Tool>("select");
+  const [snapToOhlc, setSnapToOhlc] = useState(true);
   const [drawings, setDrawings] = useState<Drawing[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [serverReadyKey, setServerReadyKey] = useState("");
@@ -396,8 +398,26 @@ export default function LunaDrawingChart({
     const time = chart.timeScale().coordinateToTime(x);
     const price = series.coordinateToPrice(y);
     if (typeof time !== "number" || typeof price !== "number" || !Number.isFinite(price) || price <= 0) return null;
+
+    if (snapToOhlc && barsRef.current.length) {
+      let nearest = barsRef.current[0];
+      let nearestTimeDistance = Math.abs(chartTime(nearest.timestamp) - time);
+      for (const bar of barsRef.current.slice(1)) {
+        const distance = Math.abs(chartTime(bar.timestamp) - time);
+        if (distance < nearestTimeDistance) {
+          nearest = bar;
+          nearestTimeDistance = distance;
+        }
+      }
+      const ohlc = [nearest.open, nearest.high, nearest.low, nearest.close];
+      const snappedPrice = ohlc.reduce((best, candidate) =>
+        Math.abs(candidate - price) < Math.abs(best - price) ? candidate : best
+      );
+      return { time: chartTime(nearest.timestamp), price: snappedPrice };
+    }
+
     return { time, price };
-  }, [overlaySize.width]);
+  }, [overlaySize.width, snapToOhlc]);
 
   const coordinateFor = useCallback((point: Anchor): OverlayPoint | null => {
     const chart = chartApiRef.current;
@@ -699,6 +719,18 @@ export default function LunaDrawingChart({
           ))}
         </div>
         <div className="luna-drawing-actions">
+          <button
+            type="button"
+            className={snapToOhlc ? "active" : ""}
+            aria-pressed={snapToOhlc}
+            onClick={() => {
+              setSnapToOhlc((enabled) => !enabled);
+              setNotice(snapToOhlc ? "ปิด Snap to OHLC แล้ว" : "เปิด Snap to OHLC แล้ว · จุดใหม่จะยึดกับ O/H/L/C ของแท่งใกล้ที่สุด");
+            }}
+            title="ดูดจุดวาดไปยัง Open / High / Low / Close ของแท่งเทียนที่ใกล้ที่สุด"
+          >
+            <Magnet size={15} /><span>Snap OHLC {snapToOhlc ? "ON" : "OFF"}</span>
+          </button>
           <button type="button" onClick={deleteSelected} disabled={!annotationsReady || !selectedId} title="ลบเส้นที่เลือก">
             <Trash2 size={15} /><span>ลบ</span>
           </button>
