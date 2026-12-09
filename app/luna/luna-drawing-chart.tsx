@@ -266,7 +266,13 @@ export default function LunaDrawingChart({
   useEffect(() => {
     const series = candleSeriesRef.current;
     const chart = chartApiRef.current;
-    if (!series || !chart || !bars.length) return;
+    if (!series || !chart) return;
+    if (!bars.length) {
+      series.setData([]);
+      chartKeyRef.current = "";
+      refreshOverlay();
+      return;
+    }
     const data = bars
       .map((bar) => ({
         time: chartTime(bar.timestamp) as any,
