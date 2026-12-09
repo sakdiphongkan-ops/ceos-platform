@@ -118,7 +118,7 @@ Committed on `research/chart-drawing-tools-v1-20261209`:
 - The chart supports the library's native scroll, zoom and touch gestures. The panel no longer truncates the 96 bars it already requests to 72.
 - Drawings are currently stored in browser `localStorage`, partitioned by symbol and timeframe. This survives reloads in the same browser only; it is **not** account-synced or cross-device persistence. A user-scoped Supabase table and RLS are still a later step, after schema review.
 - Added the TradingView attribution notice and the chart logo/link.
-- Added a GitHub Actions TypeScript-check workflow. The GitHub connector did not report a run for its push commit, so CI has **not** been verified as passing. No local build/browser test was possible in this step.
+- Added a GitHub Actions TypeScript-check workflow with a focused `tsconfig.chart-drawing.json` so pre-existing unrelated repository diagnostics do not mask this chart's checks. The first repo-wide run did execute and found two chart diagnostics (string literal for ColorType and a redundant narrowed condition); both were corrected. The same run also reported pre-existing errors in `app/luna/unified/page.tsx` and unrelated `luna-th1h/src/*.test.ts` / `tests/browser/luna-compat.spec.ts`. The focused workflow has not yet reported a second run, so a clean TypeScript pass is **not confirmed**.
 - This branch does not change production/main code, trading signals, orders, fills, ledger, portfolio or paper/live execution controls.
 
 This is a review prototype only. It has not been deployed to the live LUNA application. Confirm TypeScript CI and run desktop + Android interaction checks before considering a merge.
