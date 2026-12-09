@@ -723,11 +723,20 @@ export default function LunaDrawingChart({
       <div
         className="luna-lwc-stage"
         onPointerDown={(event) => {
-          if (activeTool === "select" && (event.target as HTMLElement).closest(".luna-lwc-host")) {
+          if (activeTool === "select" && (event.target as Element).closest(".luna-lwc-host")) {
             setSelectedId(null);
           }
         }}
-        onPointerMove={() => refreshOverlay()}
+        onPointerMove={(event) => {
+          // A price-axis drag changes the y/price mapping without changing the
+          // horizontal logical range. Refresh only in the axis gutter, not on
+          // every mouse move across the candle plot.
+          const host = chartHostRef.current;
+          if (!host) return;
+          const rect = host.getBoundingClientRect();
+          if (event.clientX - rect.left >= overlaySize.width) refreshOverlay();
+        }}
+        onPointerUp={() => refreshOverlay()}
         onWheel={() => refreshOverlay()}
       >
         <div ref={chartHostRef} className="luna-lwc-host" />
