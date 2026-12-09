@@ -3,7 +3,8 @@
   "include": [
     "app/luna/luna-drawing-chart.tsx",
     "app/luna/market-history-panel.tsx",
-    "lib/luna-client.ts"
+    "lib/luna-client.ts",
+    "app/api/luna/chart-annotations/route.ts"
   ],
   "exclude": [
     "node_modules",
