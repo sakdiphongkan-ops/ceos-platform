@@ -11,7 +11,6 @@ on:
       - "tests/browser/luna-chart-drawing.spec.ts"
       - "playwright.chart.config.ts"
       - "package.json"
-      - "package-lock.json"
       - ".github/workflows/luna-chart-browser-qa.yml"
   pull_request:
     branches:
@@ -24,7 +23,6 @@ on:
       - "tests/browser/luna-chart-drawing.spec.ts"
       - "playwright.chart.config.ts"
       - "package.json"
-      - "package-lock.json"
       - ".github/workflows/luna-chart-browser-qa.yml"
 
 permissions:
@@ -42,7 +40,6 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: "22"
-          cache: npm
 
       - name: Install dependencies
         run: npm install --no-audit --no-fund
