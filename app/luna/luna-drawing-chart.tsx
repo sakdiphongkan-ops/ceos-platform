@@ -358,7 +358,7 @@ export default function LunaDrawingChart({
     const timer = window.setTimeout(async () => {
       try {
         const response = await fetch("/api/luna/chart-annotations", {
-          method: "POST",
+          method: "PUT",
           credentials: "same-origin",
           cache: "no-store",
           headers: { "Content-Type": "application/json" },
