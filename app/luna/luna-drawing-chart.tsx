@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { PointerEvent as ReactPointerEvent } from "react";
 import type { LunaHistoricalBar } from "../../lib/luna-client";
 import {
   ArrowUpRight,
@@ -216,7 +217,7 @@ export default function LunaDrawingChart({
         candleSeriesRef.current = series;
         const data = barsRef.current
           .map((bar) => ({
-            time: chartTime(bar.timestamp),
+            time: chartTime(bar.timestamp) as any,
             open: bar.open,
             high: bar.high,
             low: bar.low,
@@ -268,7 +269,7 @@ export default function LunaDrawingChart({
     if (!series || !chart || !bars.length) return;
     const data = bars
       .map((bar) => ({
-        time: chartTime(bar.timestamp),
+        time: chartTime(bar.timestamp) as any,
         open: bar.open,
         high: bar.high,
         low: bar.low,
@@ -334,7 +335,7 @@ export default function LunaDrawingChart({
     const chart = chartApiRef.current;
     const series = candleSeriesRef.current;
     if (!chart || !series) return null;
-    const x = chart.timeScale().timeToCoordinate(point.time);
+    const x = chart.timeScale().timeToCoordinate(point.time as any);
     const y = series.priceToCoordinate(point.price);
     if (x === null || y === null || !Number.isFinite(x) || !Number.isFinite(y)) return null;
     return { x, y };
@@ -388,7 +389,7 @@ export default function LunaDrawingChart({
     }));
   }, []);
 
-  const handlePointerDown = useCallback((event: React.PointerEvent<SVGSVGElement>) => {
+  const handlePointerDown = useCallback((event: ReactPointerEvent<SVGSVGElement>) => {
     if (activeTool === "select") {
       const target = event.target as SVGElement;
       const drawingIdValue = target.dataset.drawingId;
@@ -428,7 +429,7 @@ export default function LunaDrawingChart({
     event.preventDefault();
   }, [activeTool, drawings, pointFromClient]);
 
-  const handlePointerMove = useCallback((event: React.PointerEvent<SVGSVGElement>) => {
+  const handlePointerMove = useCallback((event: ReactPointerEvent<SVGSVGElement>) => {
     const point = pointFromClient(event.clientX, event.clientY);
     if (editRef.current && point) {
       updateEditedDrawing(editRef.current, point);
@@ -450,7 +451,7 @@ export default function LunaDrawingChart({
     }
   }, [activeTool, pointFromClient, refreshOverlay, updateEditedDrawing]);
 
-  const handlePointerUp = useCallback((event: React.PointerEvent<SVGSVGElement>) => {
+  const handlePointerUp = useCallback((event: ReactPointerEvent<SVGSVGElement>) => {
     if (editRef.current) {
       editRef.current = null;
       return;
