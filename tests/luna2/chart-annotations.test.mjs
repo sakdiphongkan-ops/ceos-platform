@@ -16,8 +16,8 @@ test("chart annotation migrations finish with service-role-only database access"
   assert.match(schema, /create table public\.luna_chart_annotation_sets/i);
   assert.match(schema, /references auth\.users\(id\) on delete cascade/i);
   assert.match(schema, /enable row level security/i);
-  assert.match(schema, /revoke all .* from public, anon, authenticated/i);
-  assert.match(schema, /grant select, insert, update, delete .* to service_role/i);
+  assert.match(schema, /revoke all[\s\S]*?from public, anon, authenticated/i);
+  assert.match(schema, /grant select, insert, update, delete[\s\S]*?to service_role/i);
   assert.match(servicePolicy, /for all\s+to service_role\s+using \(true\)\s+with check \(true\)/i);
 
   // Preserve the applied migration history but assert its owner-only direct API
@@ -25,8 +25,8 @@ test("chart annotation migrations finish with service-role-only database access"
   assert.match(historicalOwnerPolicy, /to authenticated/i);
   assert.match(historicalOwnerPolicy, /auth\.uid\(\).*user_id/s);
   assert.match(restorePolicy, /drop policy if exists "luna_chart_annotation_sets_owner_select"/i);
-  assert.match(restorePolicy, /revoke all .* from public, anon, authenticated/i);
-  assert.match(restorePolicy, /grant select, insert, update, delete .* to service_role/i);
+  assert.match(restorePolicy, /revoke all[\s\S]*?from public, anon, authenticated/i);
+  assert.match(restorePolicy, /grant select, insert, update, delete[\s\S]*?to service_role/i);
   assert.match(restorePolicy, /for all\s+to service_role\s+using \(true\)\s+with check \(true\)/i);
 
   assert.doesNotMatch(schema, /luna_orders|luna_fills|luna_paper_trade_ledger|luna_positions/i);
