@@ -1,0 +1,149 @@
+# LUNA Chart Drawing Tools — Research & Implementation Blueprint v1
+
+**Status:** Research complete; implementation not yet started  
+**Branch:** `research/chart-drawing-tools-v1-20261209`  
+**Scope:** Chart rendering and user annotations only. No trading or portfolio changes.
+
+## Executive decision
+
+For LUNA, use **TradingView Lightweight Charts (Apache 2.0) + a dedicated drawing/annotation layer built with its series primitives**.
+
+Do not replace the SETTRADE market-data gateway, do not embed the hosted TradingView widget, and do not connect drawings to order execution. The existing OHLC validation and `settrade-open-api-historical` source check remain authoritative.
+
+TradingView Advanced Charts has a much richer built-in drawing API (including multi-point trend lines, rays, channels and Fibonacci tools), but TradingView states that Advanced Charts / Trading Platform are not provided for personal projects, hobbies, studies or testing; their licenses are for companies using public web projects/apps. LUNA's current private/internal paper-trading use is not a safe assumption for that licence, so do not base this implementation on it without written permission.
+
+## Findings from LUNA source
+
+Inspected on the Financial Profile research branch:
+
+- `app/luna/market-history-panel.tsx` contains a hand-built SVG candlestick renderer (`CandlestickChart`).
+- The chart is static: it draws candle bodies/wicks and grid labels, but has no drawing toolbar, pointer-driven line placement, annotation selection/editing, zoom/pan integration, or saved drawing state.
+- The UI requests 96 candles and renders only the latest 72.
+- It validates timestamp and OHLC relationships before rendering.
+- Data is accepted only when the gateway returns `source === "settrade-open-api-historical"`, with matching symbol and interval.
+- `app/api/luna/market-bars/route.ts` validates and normalizes OHLC data and currently allows a maximum request limit of 500.
+- `package.json` does not currently include a charting library.
+
+The existing data pipeline can therefore be preserved while the renderer is replaced.
+
+## Technology comparison
+
+| Option | Drawing capability | Licence / cost fit | LUNA decision |
+|---|---|---|---|
+| TradingView Lightweight Charts | Interactive financial charts; drawing tools can be added through series primitives/custom plugins | Apache 2.0, open source | **Recommended** |
+| TradingView Advanced Charts | Mature drawing API; built-in multi-point shapes such as trend lines and Fibonacci tools | Proprietary; not offered for personal projects, hobbies, studies or testing | Do not select for current private LUNA use without written licence confirmation |
+| Highcharts Stock + Stock Tools | Stock Tools GUI for annotations, indicators and zoom; draggable annotations | Commercial product; confirm applicable licence and cost | Not selected because the project prioritizes zero recurring cost |
+| Hand-built SVG overlay on current chart | Can draw simple lines | No additional library cost, but LUNA would need to implement scales, hit-testing, selection, drag, zoom/pan and persistence itself | Suitable only for a short proof of concept, not the durable chart foundation |
+
+### Why Lightweight Charts
+
+1. It is Apache 2.0 and intended for interactive financial charts.
+2. Its plugin API supports custom drawing tools and annotations through series primitives.
+3. Official TradingView examples include trend-line, rectangle-drawing and vertical-line examples.
+4. Its time/price coordinate model is a better foundation for preserving drawings when the user zooms, scrolls or resizes the chart.
+5. It can continue to display LUNA's own SETTRADE OHLC data; selecting the library does not require using TradingView's market data.
+
+Important qualification: Lightweight Charts does not give LUNA the full Advanced Charts drawing toolbar automatically. The drawing interactions and save/load workflow still need to be implemented. TradingView labels its plugin examples as proof-of-concept starting points that are not fully production-optimized, so they should be reviewed and hardened rather than copied blindly.
+
+## Proposed user experience
+
+Initial toolbar:
+
+- Cursor / inspect
+- Trend line — two anchors
+- Horizontal line — one price anchor; support/resistance
+- Ray / extended line — two anchors
+- Vertical line — one time anchor; event marker
+- Rectangle — two opposite corners; price zone
+- Delete / undo / redo
+- Show/hide drawings and clear current symbol's drawings
+
+Interaction:
+
+1. Select a drawing tool; the cursor changes and LUNA shows a short instruction.
+2. Place the required anchor point(s) on the chart. Support both click-click placement and press-drag placement.
+3. Show a live preview before the final point is committed.
+4. Allow selecting a drawing, moving it, adjusting its anchors, changing colour/width/style, hiding it, or deleting it.
+5. In normal cursor mode, drawing input is disabled so chart pan/zoom and crosshair behavior remain natural.
+6. Support mouse, touch and pen input; on mobile use large enough anchor hit targets.
+
+First release should focus on four reliable primitives: trend line, horizontal line, vertical line and rectangle. Add Fibonacci, channels, pitchforks and measurement tools only after the base interaction/persistence passes tests.
+
+## Data model and rendering rules
+
+**Never save screen-pixel coordinates as the drawing's source of truth.**
+
+Store anchors in chart coordinates:
+- `time`: normalized UTC timestamp / chart time value corresponding to an actual candle or date
+- `price`: numeric price value in the instrument's price basis
+- For a trend line or rectangle: two or more anchors as required by the shape
+- For a horizontal line: one price anchor
+- For a vertical line: one time anchor
+
+The renderer converts saved time/price anchors to canvas coordinates using the chart's time and price scales on every draw. This keeps a drawing attached to the same candle/date and price as the chart zooms, scrolls, resizes or changes the visible range.
+
+Persist manual drawings in a **new, isolated table**, for example `luna_chart_annotations`, with:
+- user_id
+- symbol
+- exchange
+- interval (or an explicit all-timeframes visibility setting)
+- drawing_type
+- points JSONB (time/price anchors)
+- style JSONB (colour, width, dash, label)
+- visibility / deleted state
+- created_at / updated_at
+
+Apply row-level security so a user can only read and modify their own manual drawings. Do not store annotations in Orders, Fills, Ledger, Portfolio, Raw Prices or the active strategy tables. A local-only prototype may temporarily use browser storage, but production drawings should be persisted server-side if they must survive sessions/devices.
+
+## Connection to Financial Profile
+
+Financial Profile should be presented in a distinct visual layer from price drawings:
+
+- Price-anchored support/resistance and manual trend lines belong on the main candlestick pane.
+- A 0–100 Financial Profile score belongs in a separate lower indicator pane because it is not expressed in baht and should not distort the stock's price axis.
+- Individual Quality, Safety, Value and Growth sub-scores can be toggled in that lower pane.
+- Financial statement release / disclosure events can be marked on the price timeline, but only at their conservative PIT availability time—not at period_end or an assumed publication date.
+- Profile overlays must retain the existing PIT coverage and availability gates. No unverified financial data may be drawn as if it were a validated historical fact.
+
+Manual drawings are user analysis aids only; they must not silently become entry/exit signals.
+
+## Implementation sequence
+
+1. **Renderer migration:** create a client-only Lightweight Charts component; convert validated OHLC bars to the v5 candlestick series format; preserve symbol, interval, source, fetched-at and stale-data indicators.
+2. **Chart navigation:** add resize handling, crosshair, scroll/zoom, visible-range controls and a useful history window. The API permits up to 500 bars; test whether the upstream history endpoint can reliably supply enough bars for the selected timeframe before increasing the UI request.
+3. **Drawing primitives:** implement the first four drawing tools; anchors use time/price; support magnet snapping to candle OHLC with a user setting.
+4. **Editing UX:** selection, endpoint/body dragging, style changes, undo/redo, delete, escape/cancel and touch support.
+5. **Persistence:** add a separate annotation table and RLS migration; restore drawings by user + symbol, never across different symbols.
+6. **Indicator pane:** add Financial Profile score/subscores separately from the price scale only when the historical PIT score series is available.
+7. **Validation and release:** test on desktop and Android/mobile widths; release behind a feature flag; preserve a rollback path to the existing SVG chart.
+
+## Acceptance criteria
+
+- A user can draw a trend line between two candle/time-price points and a horizontal support/resistance line at an exact price.
+- Lines remain attached to their original time and price after zoom, pan, resize, refresh and reload.
+- Switching symbol loads only that symbol's drawings; switching interval follows the configured visibility behavior.
+- Drawings can be selected, moved, restyled, undone and deleted; touch hit targets work on Android.
+- No unverified/missing OHLC bar is fabricated to fill gaps.
+- No drawing operation changes a signal, backtest result, paper order, fill, ledger, cash balance or portfolio.
+- Financial Profile's numeric score never shares the baht price axis.
+- Tests cover time-zone conversion (Asia/Bangkok display, UTC storage), duplicate timestamps, empty bars, stale feeds, RLS cross-user isolation and malformed drawing JSON.
+
+## Risks / open checks
+
+- The current endpoint returns a maximum of 500 bars and the panel currently requests 96 / renders 72. Longer line drawings need enough historical bars to show both anchors.
+- Intraday timestamps need a single, consistent UTC representation while labels display Asia/Bangkok. Never persist local formatted date strings as the anchor.
+- SET price adjustments, corporate actions and symbol changes can affect whether a historical anchor matches an adjusted or unadjusted series. The drawing metadata should record the price basis/version used.
+- The current SETTRADE history gateway's actual depth and interval support must be verified before promising long lookbacks.
+- The new annotation table must be staged with its own migration and RLS review; no production schema mutation is part of this research branch.
+- Third-party packages advertising large collections of TradingView-like drawing tools exist, but require independent maintenance, licence, security, API stability and mobile-interaction audits before adoption. The preferred baseline is LUNA-owned primitives based on the official Lightweight Charts API/examples.
+
+## Primary technical references
+
+- Lightweight Charts licence and library comparison: https://www.tradingview.com/free-charting-libraries/
+- Lightweight Charts plugins overview: https://tradingview.github.io/lightweight-charts/docs/plugins/intro
+- Lightweight Charts series primitives: https://tradingview.github.io/lightweight-charts/docs/plugins/series-primitives
+- Official plugin examples and production-readiness disclaimer: https://github.com/tradingview/lightweight-charts/tree/master/plugin-examples
+- Lightweight Charts v5 plugin authoring reference: https://github.com/tradingview/lightweight-charts/blob/master/.github/skills/lightweight-charts-plugin-authoring/SKILL.md
+- Advanced Charts Drawings API: https://www.tradingview.com/charting-library-docs/latest/ui_elements/drawings/drawings-api/
+- Highcharts Annotations: https://www.highcharts.com/docs/advanced-chart-features/annotations-module
+- Highcharts Stock Tools: https://www.highcharts.com/docs/stock/stock-tools
