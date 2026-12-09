@@ -1,0 +1,36 @@
+name: LUNA monthly-factor archive v3 QA
+
+on:
+  pull_request:
+    branches:
+      - master
+    paths:
+      - "supabase/migrations/*_luna_monthly_factor_archive_ndjson_v2.sql"
+      - "supabase/functions/luna-monthly-factor-archive-v3/**"
+      - ".github/workflows/luna-monthly-factor-archive-v3-qa.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  archive-ndjson-contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+
+      - name: Type-check archive worker
+        run: deno check supabase/functions/luna-monthly-factor-archive-v3/index.ts
+
+      - name: Run raw NDJSON and numeric-lexeme tests
+        run: deno test --allow-read supabase/functions/luna-monthly-factor-archive-v3/archive-format.test.ts
+
+      - name: Verify migration and source files are present
+        run: |
+          test -s supabase/migrations/20261209190000_luna_monthly_factor_archive_ndjson_v2.sql
+          test -s supabase/functions/luna-monthly-factor-archive-v3/index.ts
+          test -s supabase/functions/luna-monthly-factor-archive-v3/archive-format.ts
