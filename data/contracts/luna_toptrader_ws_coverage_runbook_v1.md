@@ -20,6 +20,20 @@ Do not treat these as the same failure, and do not loosen freshness or tick/book
 - REST Book probes returned non-empty depth for 19 of 20 sampled symbols, but none of the 20 rows included a market-event `datetime`; they exposed only `generatedAt`. The latter is response-generation time, not a market-event time, and is not execution-grade freshness evidence.
 - A few WebSocket HTTP requests also hit the 15-second pg_net timeout before the TCP/SSL/HTTP request stage; this must be analysed separately from missing symbol events.
 
+## Evidence captured on 2026-12-09 (Asia/Bangkok)
+
+- The active LUNA universe contained 929 symbols. The scheduled WebSocket path opened all 8 connections for every successful full-universe run and sampled each connection for 7 seconds.
+- Across successful live-session responses, the average number of verified two-sided Tick/Book matches per run varied by session block:
+  - 09:00–09:59: 5 successful runs; average 58.2 symbols (the exchange session was open only during the final five minutes of this block).
+  - 10:00–11:59: 119 successful runs; average 114.5 symbols.
+  - 12:00–13:59: 35 successful runs; average 73.7 symbols (the midday break accounts for most of the interval).
+  - 14:00–15:59: 120 successful runs; average 88.3 symbols.
+  - 16:00–17:59: 30 successful runs; average 112.7 symbols (the exchange session was open only during the first thirty minutes of this block).
+- A representative run at 16:29 Bangkok requested 929 symbols, opened all 8 WebSocket connections, received 2,773 frames, observed Tick events for 160 symbols and Book events for 161 symbols, and passed 156 matched two-sided books. It recorded 769 missing tick/book pairs, 4 price mismatches, zero stale pairs, and no transport or parse errors.
+- The dominant observed gap is therefore event-pair availability inside the 7-second sampling window, not failure to open the sockets. Mismatches are materially fewer than missing pairs; do not relax tick/book price parity or timestamp checks to raise coverage.
+- A diagnostic-only 10-symbol A/B probe was executed after the market closed. Both query-string-only and dual subscription modes opened the socket without errors. Query-only reported `explicit_subscribe_sent=false` and no frames; dual mode reported `explicit_subscribe_sent=true` and one acknowledgement frame, but also no Tick/Book events. Both probes explicitly reported `no_database_writes=true` and `no_orders_created=true`.
+- The after-hours A/B result confirms that query-only subscription connects and avoids the extra subscribe message/acknowledgement. It does **not** establish superior market-session event coverage, because there were no live Tick/Book updates during either probe. Keep the scheduled mode unchanged until a same-symbol A/B comparison is repeated during an open trading session.
+
 ## Source-contract references
 
 - TopTrader official developer docs: https://developers.toptrader.co.th/docs/
@@ -27,6 +41,7 @@ Do not treat these as the same failure, and do not loosen freshness or tick/book
 - WebSocket base: `wss://ws.toptrader.co.th/market`.
 - The provider documents event-driven Tick/Book updates. A WebSocket window is not a guaranteed full-universe periodic snapshot.
 - The API documentation says the Book `datetime` may be absent and documents `generatedAt` as server generation time. Never substitute `generatedAt` for the market event timestamp.
+- A `?symbols=...` query string subscribes symbols on connection. JSON `subscribe` messages are for adding subscriptions dynamically or subscribing after connecting without query parameters; they are not required when the initial query subscription is present.
 
 ## Safeguards preserved
 
@@ -47,8 +62,8 @@ Each production WebSocket run returns a compact `chunk_diagnostics` array. The p
 - total frame messages, unique symbols with usable Tick/Book events;
 - frame counters for Tick/Book/other types, missing symbol, outside chunk, missing/invalid timestamp, future timestamp, invalid Tick/Book, and parse errors.
 
-Use `probe_only=true` with `subscription_mode=both|query|message` to compare subscription modes on up to 10 symbols. This is diagnostic-only. It does not write market-data rows or orders. Compare equivalent symbol lists at the same market session; a short no-event response is not proof that a symbol is unavailable.
+Use `probe_only=true` with `subscription_mode=both|query|message` to compare subscription modes on up to 10 symbols. This is diagnostic-only. It does not write market-data rows or orders. Compare equivalent symbol lists at the same market session; a short no-event response is not proof that a symbol is unavailable. For a live A/B comparison, run both modes against the same symbol set and listen window while the exchange is open, alternate which mode runs first across repeated pairs, and compare Tick/Book event counts and valid matched pairs.
 
 ## Next decision
 
-Only consider changing the scheduled subscription strategy after a repeatable A/B result shows a different mode materially improves per-chunk event delivery without degrading timestamp validity, quote/book matching, or per-symbol freshness. Do not adopt REST Book for execution unless the provider supplies a documented event timestamp (or an independently verifiable market-data sequence/time contract).
+Only consider changing the scheduled subscription strategy after a repeatable live-session A/B result shows a different mode materially improves per-chunk event delivery without degrading timestamp validity, quote/book matching, or per-symbol freshness. Do not adopt REST Book for execution unless the provider supplies a documented event timestamp (or an independently verifiable market-data sequence/time contract).
