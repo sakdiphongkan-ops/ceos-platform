@@ -1,0 +1,20 @@
+name: LUNA TopTrader priority schedule QA
+
+on:
+  pull_request:
+    branches: [master]
+    paths:
+      - "supabase/functions/luna-toptrader-market-ingest/**"
+      - "tests/luna2/toptrader-priority-schedule.test.mjs"
+      - ".github/workflows/luna-toptrader-priority-qa.yml"
+
+jobs:
+  priority-schedule-contract:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Test full-sweep and priority scheduler minutes
+        run: node --test tests/luna2/toptrader-priority-schedule.test.mjs
