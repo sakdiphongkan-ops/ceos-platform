@@ -1,7 +1,6 @@
 {
   "extends": "./tsconfig.json",
   "include": [
-    "next-env.d.ts",
     "app/luna/luna-drawing-chart.tsx",
     "app/luna/market-history-panel.tsx",
     "lib/luna-client.ts"
