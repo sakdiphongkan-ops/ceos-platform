@@ -118,7 +118,7 @@ test.describe("LUNA interactive chart drawing", () => {
     await page.reload({ waitUntil: "domcontentloaded" });
     await expect(page.getByRole("toolbar", { name: "เครื่องมือวาดบนกราฟ" })).toBeVisible();
     await expect(page.locator(".luna-drawing-instruction strong")).toContainText("1 เส้น");
-    await expect(page.locator("svg.luna-drawing-overlay [data-drawing-id]")).toHaveCount(1);
+    await expect(page.locator("svg.luna-drawing-overlay > g[data-drawing-id]")).toHaveCount(1);
   });
 
   test("drawing controls remain available at a mobile viewport", async ({ page }) => {
