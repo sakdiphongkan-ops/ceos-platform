@@ -418,7 +418,6 @@ export default function LunaDrawingChart({
       return;
     }
 
-    if (activeTool === "select") return;
     const point = pointFromClient(event.clientX, event.clientY);
     if (!point) return;
     pointerDragRef.current = {
