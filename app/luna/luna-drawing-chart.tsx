@@ -49,6 +49,15 @@ function chartTime(timestamp: string): number {
   return Math.floor(Date.parse(timestamp) / 1000);
 }
 
+function timeCoordinate(chart: any, time: number): number | null {
+  const scale = chart?.timeScale?.();
+  if (!scale) return null;
+  const logical = scale.timeToIndex(time as any, false);
+  if (logical === null || logical === undefined) return null;
+  const coordinate = scale.logicalToCoordinate(logical);
+  return typeof coordinate === "number" && Number.isFinite(coordinate) ? coordinate : null;
+}
+
 function validDrawing(value: unknown): value is Drawing {
   if (!value || typeof value !== "object") return false;
   const item = value as Partial<Drawing>;
@@ -378,7 +387,7 @@ export default function LunaDrawingChart({
     const chart = chartApiRef.current;
     const series = candleSeriesRef.current;
     if (!chart || !series) return null;
-    const x = chart.timeScale().timeToCoordinate(point.time as any);
+    const x = timeCoordinate(chart, point.time);
     const y = series.priceToCoordinate(point.price);
     if (x === null || y === null || !Number.isFinite(x) || !Number.isFinite(y)) return null;
     return { x, y };
@@ -576,17 +585,25 @@ export default function LunaDrawingChart({
         const y = candleSeriesRef.current?.priceToCoordinate(drawing.points[0].price);
         if (y === null || y === undefined) return null;
         return <g key={drawing.id} data-drawing-id={drawing.id}>
-          <line x1={0} y1={y} x2={overlaySize.width} y2={y} {...common} pointerEvents={isPreview ? "none" : "stroke"} data-drawing-id={drawing.id} />
-          <text x={Math.max(8, overlaySize.width - 8)} y={y - 6} textAnchor="end" fill={color} fontSize="11" fontWeight="700">{drawing.points[0].price.toFixed(2)}</text>
-          {selected && <circle cx={overlaySize.width / 2} cy={y} r={5} fill="#fff" stroke={color} strokeWidth={2} data-drawing-id={drawing.id} data-anchor-index="0" />}
+          {!isPreview && <line x1={0} y1={y} x2={overlaySize.width} y2={y} stroke="transparent" strokeWidth={16} pointerEvents="stroke" data-drawing-id={drawing.id} />}
+          <line x1={0} y1={y} x2={overlaySize.width} y2={y} {...common} pointerEvents="none" />
+          <text x={Math.max(8, overlaySize.width - 8)} y={y - 6} textAnchor="end" fill={color} fontSize="11" fontWeight="700" pointerEvents="none">{drawing.points[0].price.toFixed(2)}</text>
+          {selected && <>
+            <circle cx={overlaySize.width / 2} cy={y} r={13} fill="transparent" pointerEvents="all" data-drawing-id={drawing.id} data-anchor-index="0" />
+            <circle cx={overlaySize.width / 2} cy={y} r={5} fill="#fff" stroke={color} strokeWidth={2} pointerEvents="none" />
+          </>}
         </g>;
       }
       if (drawing.type === "vertical") {
-        const x = drawing.points[0] ? chartApiRef.current?.timeScale().timeToCoordinate(drawing.points[0].time as any) : null;
+        const x = drawing.points[0] ? timeCoordinate(chartApiRef.current, drawing.points[0].time) : null;
         if (x === null || x === undefined) return null;
         return <g key={drawing.id} data-drawing-id={drawing.id}>
-          <line x1={x} y1={0} x2={x} y2={overlaySize.height} {...common} strokeDasharray="5 4" pointerEvents={isPreview ? "none" : "stroke"} data-drawing-id={drawing.id} />
-          {selected && <circle cx={x} cy={overlaySize.height / 2} r={5} fill="#fff" stroke={color} strokeWidth={2} data-drawing-id={drawing.id} data-anchor-index="0" />}
+          {!isPreview && <line x1={x} y1={0} x2={x} y2={overlaySize.height} stroke="transparent" strokeWidth={16} pointerEvents="stroke" data-drawing-id={drawing.id} />}
+          <line x1={x} y1={0} x2={x} y2={overlaySize.height} {...common} strokeDasharray="5 4" pointerEvents="none" />
+          {selected && <>
+            <circle cx={x} cy={overlaySize.height / 2} r={13} fill="transparent" pointerEvents="all" data-drawing-id={drawing.id} data-anchor-index="0" />
+            <circle cx={x} cy={overlaySize.height / 2} r={5} fill="#fff" stroke={color} strokeWidth={2} pointerEvents="none" />
+          </>}
         </g>;
       }
       const a = points[0];
@@ -596,10 +613,14 @@ export default function LunaDrawingChart({
         const x = Math.min(a.x, b.x), y = Math.min(a.y, b.y);
         const width = Math.abs(b.x - a.x), height = Math.abs(b.y - a.y);
         return <g key={drawing.id} data-drawing-id={drawing.id}>
-          <rect x={x} y={y} width={width} height={height} fill={color} fillOpacity={0.08} stroke={color} strokeWidth={selected ? 2.8 : 2} strokeDasharray={isPreview ? "5 4" : undefined} pointerEvents={isPreview ? "none" : "stroke"} data-drawing-id={drawing.id} />
+          {!isPreview && <rect x={x} y={y} width={width} height={height} fill="transparent" stroke="transparent" strokeWidth={12} pointerEvents="all" data-drawing-id={drawing.id} />}
+          <rect x={x} y={y} width={width} height={height} fill={color} fillOpacity={0.08} stroke={color} strokeWidth={selected ? 2.8 : 2} strokeDasharray={isPreview ? "5 4" : undefined} pointerEvents="none" />
           {selected && drawing.points.map((point, index) => {
             const xy = coordinateFor(point);
-            return xy ? <circle key={index} cx={xy.x} cy={xy.y} r={5} fill="#fff" stroke={color} strokeWidth={2} data-drawing-id={drawing.id} data-anchor-index={index} /> : null;
+            return xy ? <g key={index}>
+              <circle cx={xy.x} cy={xy.y} r={13} fill="transparent" pointerEvents="all" data-drawing-id={drawing.id} data-anchor-index={index} />
+              <circle cx={xy.x} cy={xy.y} r={5} fill="#fff" stroke={color} strokeWidth={2} pointerEvents="none" />
+            </g> : null;
           })}
         </g>;
       }
@@ -609,10 +630,14 @@ export default function LunaDrawingChart({
         endY = a.y + ((b.y - a.y) / (b.x - a.x)) * (endX - a.x);
       }
       return <g key={drawing.id} data-drawing-id={drawing.id}>
-        <line x1={a.x} y1={a.y} x2={endX} y2={endY} {...common} strokeDasharray={isPreview ? "5 4" : undefined} pointerEvents={isPreview ? "none" : "stroke"} data-drawing-id={drawing.id} />
+        {!isPreview && <line x1={a.x} y1={a.y} x2={endX} y2={endY} stroke="transparent" strokeWidth={16} pointerEvents="stroke" data-drawing-id={drawing.id} />}
+        <line x1={a.x} y1={a.y} x2={endX} y2={endY} {...common} strokeDasharray={isPreview ? "5 4" : undefined} pointerEvents="none" />
         {selected && drawing.points.map((point, index) => {
           const xy = coordinateFor(point);
-          return xy ? <circle key={index} cx={xy.x} cy={xy.y} r={5} fill="#fff" stroke={color} strokeWidth={2} data-drawing-id={drawing.id} data-anchor-index={index} /> : null;
+          return xy ? <g key={index}>
+            <circle cx={xy.x} cy={xy.y} r={13} fill="transparent" pointerEvents="all" data-drawing-id={drawing.id} data-anchor-index={index} />
+            <circle cx={xy.x} cy={xy.y} r={5} fill="#fff" stroke={color} strokeWidth={2} pointerEvents="none" />
+          </g> : null;
         })}
       </g>;
     };
