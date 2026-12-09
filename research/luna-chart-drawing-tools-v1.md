@@ -1,6 +1,6 @@
 # LUNA Chart Drawing Tools — Research & Implementation Blueprint v1
 
-**Status:** Research complete; implementation not yet started  
+**Status:** Prototype code committed on a dedicated research branch; not merged or deployed  
 **Branch:** `research/chart-drawing-tools-v1-20261209`  
 **Scope:** Chart rendering and user annotations only. No trading or portfolio changes.
 
@@ -106,6 +106,22 @@ Financial Profile should be presented in a distinct visual layer from price draw
 - Profile overlays must retain the existing PIT coverage and availability gates. No unverified financial data may be drawn as if it were a validated historical fact.
 
 Manual drawings are user analysis aids only; they must not silently become entry/exit signals.
+
+## Prototype implementation status (2026-12-09)
+
+Committed on `research/chart-drawing-tools-v1-20261209`:
+
+- Added and pinned `lightweight-charts@5.3.0`; chart code loads dynamically in the browser to avoid server-side rendering of the browser-only library.
+- Replaced the static SVG candles in `app/luna/market-history-panel.tsx` with the interactive candlestick chart component while retaining the existing validated SETTRADE historical-bar API.
+- Added toolbar tools for select/move, trend line, ray, horizontal support/resistance, vertical time marker and rectangle price zone.
+- Drawings are anchored to time and price and converted through the chart's public coordinate APIs. The user can select and drag a drawing or its anchors; Delete removes the selected drawing, and Clear All removes drawings for the current symbol/timeframe.
+- The chart supports the library's native scroll, zoom and touch gestures. The panel no longer truncates the 96 bars it already requests to 72.
+- Drawings are currently stored in browser `localStorage`, partitioned by symbol and timeframe. This survives reloads in the same browser only; it is **not** account-synced or cross-device persistence. A user-scoped Supabase table and RLS are still a later step, after schema review.
+- Added the TradingView attribution notice and the chart logo/link.
+- Added a GitHub Actions TypeScript-check workflow. The GitHub connector did not report a run for its push commit, so CI has **not** been verified as passing. No local build/browser test was possible in this step.
+- This branch does not change production/main code, trading signals, orders, fills, ledger, portfolio or paper/live execution controls.
+
+This is a review prototype only. It has not been deployed to the live LUNA application. Confirm TypeScript CI and run desktop + Android interaction checks before considering a merge.
 
 ## Implementation sequence
 
