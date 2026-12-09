@@ -44,7 +44,6 @@ const TOOL_OPTIONS: Array<{ id: Tool; label: string; title: string }> = [
 ];
 
 const DEFAULT_COLOR = "#47734f";
-const STORAGE_PREFIX = "luna:chart-drawings:v1:";
 
 function chartTime(timestamp: string): number {
   return Math.floor(Date.parse(timestamp) / 1000);
@@ -109,7 +108,8 @@ export default function LunaDrawingChart({
   const [activeTool, setActiveTool] = useState<Tool>("select");
   const [drawings, setDrawings] = useState<Drawing[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [storageKeyLoaded, setStorageKeyLoaded] = useState("");
+  const [serverReadyKey, setServerReadyKey] = useState("");
+  const [saveStatus, setSaveStatus] = useState("กำลังโหลดเส้นจากบัญชี");
   const [preview, setPreview] = useState<Preview | null>(null);
   const [previewPoint, setPreviewPoint] = useState<Anchor | null>(null);
   const [overlaySize, setOverlaySize] = useState({ width: 0, height: 320 });
@@ -117,7 +117,8 @@ export default function LunaDrawingChart({
   const chartKeyRef = useRef("");
   const [notice, setNotice] = useState("เลือกเครื่องมือแล้วลากบนกราฟเพื่อวาดเส้น");
 
-  const storageKey = `${STORAGE_PREFIX}${symbol}:${interval}`;
+  const storageKey = `${symbol}:${interval}`;
+  const visibleDrawings = serverReadyKey === storageKey ? drawings : [];
   const refreshOverlay = useCallback(() => {
     const chart = chartApiRef.current;
     const host = chartHostRef.current;
@@ -290,32 +291,73 @@ export default function LunaDrawingChart({
     refreshOverlay();
   }, [bars, symbol, interval, chartReady, refreshOverlay]);
 
-  // Each symbol/timeframe has its own browser-local drawing set.
+  // Load drawings from the authenticated LUNA API. The server scopes every row to
+  // the verified session user; no browser-local cache is used across accounts.
   useEffect(() => {
-    setStorageKeyLoaded("");
+    const controller = new AbortController();
+    setServerReadyKey("");
+    setDrawings([]);
     setSelectedId(null);
     setPreview(null);
     setPreviewPoint(null);
-    try {
-      const raw = localStorage.getItem(storageKey);
-      const parsed: unknown = raw ? JSON.parse(raw) : [];
-      const next = Array.isArray(parsed) ? parsed.filter(validDrawing) : [];
-      setDrawings(next);
-    } catch {
-      setDrawings([]);
-      setNotice("อ่านรายการเส้นที่บันทึกไว้ไม่ได้ จึงเริ่มด้วยกราฟว่าง");
-    }
-    setStorageKeyLoaded(storageKey);
-  }, [storageKey]);
+    setSaveStatus("กำลังโหลดเส้นจากบัญชี");
 
+    const query = new URLSearchParams({ symbol, interval });
+    fetch(`/api/luna/chart-annotations?${query.toString()}`, {
+      method: "GET",
+      cache: "no-store",
+      credentials: "same-origin",
+      signal: controller.signal,
+    }).then(async (response) => {
+      const payload = await response.json();
+      if (!response.ok || payload?.ok !== true) {
+        throw new Error(payload?.error ?? "ไม่สามารถโหลดเส้นจากบัญชีได้");
+      }
+      const next = Array.isArray(payload.drawings) ? payload.drawings.filter(validDrawing) : [];
+      setDrawings(next);
+      setServerReadyKey(storageKey);
+      setSaveStatus("โหลดเส้นจากบัญชีแล้ว");
+    }).catch((error) => {
+      if (controller.signal.aborted) return;
+      setDrawings([]);
+      setSaveStatus(error instanceof Error ? error.message : "โหลดเส้นจากบัญชีไม่สำเร็จ");
+    });
+
+    return () => controller.abort();
+  }, [interval, storageKey, symbol]);
+
+  // Persist the complete annotation set after a short debounce to avoid a request
+  // for every pointer-move while a user is dragging an anchor.
   useEffect(() => {
-    if (storageKeyLoaded !== storageKey) return;
-    try {
-      localStorage.setItem(storageKey, JSON.stringify(drawings));
-    } catch {
-      setNotice("พื้นที่จัดเก็บในเบราว์เซอร์เต็ม ไม่สามารถบันทึกเส้นเพิ่มเติมได้");
-    }
-  }, [drawings, storageKey, storageKeyLoaded]);
+    if (serverReadyKey !== storageKey) return;
+    const controller = new AbortController();
+    setSaveStatus("มีการเปลี่ยนแปลง · กำลังบันทึก");
+    const timer = window.setTimeout(async () => {
+      try {
+        const response = await fetch("/api/luna/chart-annotations", {
+          method: "PUT",
+          credentials: "same-origin",
+          cache: "no-store",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ symbol, interval, drawings }),
+          signal: controller.signal,
+        });
+        const payload = await response.json();
+        if (!response.ok || payload?.ok !== true) {
+          throw new Error(payload?.error ?? "บันทึกเส้นไม่สำเร็จ");
+        }
+        setSaveStatus("บันทึกเส้นไว้ในบัญชีแล้ว");
+      } catch (error) {
+        if (controller.signal.aborted) return;
+        setSaveStatus(error instanceof Error ? error.message : "บันทึกเส้นไม่สำเร็จ");
+      }
+    }, 450);
+
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [drawings, interval, serverReadyKey, storageKey, symbol]);
 
   const pointFromClient = useCallback((clientX: number, clientY: number): Anchor | null => {
     const host = chartHostRef.current;
@@ -354,7 +396,7 @@ export default function LunaDrawingChart({
     setSelectedId(drawing.id);
     setPreview(null);
     setPreviewPoint(null);
-    setNotice("บันทึกเส้นไว้ในเบราว์เซอร์นี้แล้ว");
+    setNotice("เพิ่มเส้นแล้ว · กำลังบันทึกลงบัญชี");
   }, []);
 
   const pointerDragRef = useRef<{
@@ -575,7 +617,7 @@ export default function LunaDrawingChart({
       </g>;
     };
     void renderTick;
-    const saved = drawings.map((drawing) => renderOne(drawing)).filter(Boolean);
+    const saved = visibleDrawings.map((drawing) => renderOne(drawing)).filter(Boolean);
     if (!preview) return saved;
     const draft: Drawing = {
       id: "draft-preview",
@@ -585,7 +627,7 @@ export default function LunaDrawingChart({
       createdAt: "",
     };
     return [...saved, renderOne(draft, true)];
-  }, [coordinateFor, drawings, overlaySize.height, overlaySize.width, preview, previewPoint, renderTick, selectedId]);
+  }, [coordinateFor, visibleDrawings, overlaySize.height, overlaySize.width, preview, previewPoint, renderTick, selectedId]);
 
   return (
     <div className="luna-drawing-chart">
@@ -614,11 +656,11 @@ export default function LunaDrawingChart({
             <Trash2 size={15} /><span>ลบ</span>
           </button>
           <button type="button" onClick={() => {
-            if (!drawings.length) return;
+            if (!visibleDrawings.length) return;
             setDrawings([]);
             setSelectedId(null);
             setNotice("ลบเส้นทั้งหมดของหุ้นและ Timeframe นี้แล้ว");
-          }} disabled={!drawings.length} title="ลบเส้นทั้งหมดของกราฟนี้">
+          }} disabled={!visibleDrawings.length} title="ลบเส้นทั้งหมดของกราฟนี้">
             <RotateCcw size={15} /><span>ล้างทั้งหมด</span>
           </button>
         </div>
@@ -627,7 +669,7 @@ export default function LunaDrawingChart({
       <div className="luna-drawing-instruction">
         <span>{activeTool === "select" ? <MousePointer2 size={13} /> : <Circle size={10} />}</span>
         <span>{notice}</span>
-        <strong>{drawings.length} เส้น</strong>
+        <strong>{visibleDrawings.length} เส้น</strong>
       </div>
 
       <div className="luna-lwc-stage" onPointerMove={() => refreshOverlay()} onWheel={() => refreshOverlay()}>
@@ -652,7 +694,7 @@ export default function LunaDrawingChart({
 
       <div className="luna-drawing-foot">
         <span>แท่งเทียน {bars.length} แท่ง · {interval} · ราคาอ้างอิงจากข้อมูล OHLC ที่ตรวจสอบแหล่งที่มาแล้ว</span>
-        <span>เส้นบันทึกในเบราว์เซอร์นี้ · แยกตามหุ้นและ Timeframe</span>
+        <span>{saveStatus} · บัญชีผู้ใช้ / {symbol} / {interval}</span>
         <a href="https://www.tradingview.com/" target="_blank" rel="noreferrer">Charting by TradingView</a>
       </div>
     </div>
