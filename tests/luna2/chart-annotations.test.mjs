@@ -63,4 +63,5 @@ test("market chart keeps the existing verified SETTRADE OHLC source contract", (
   assert.match(panel, /result\.symbol !== symbol/);
   assert.match(panel, /result\.interval !== interval/);
   assert.match(panel, /LunaDrawingChart/);
+  assert.match(panel, /fetchMarketBars\\(symbol, interval, 500\\)/);
 });
