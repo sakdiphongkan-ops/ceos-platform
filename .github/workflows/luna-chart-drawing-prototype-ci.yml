@@ -18,6 +18,7 @@ on:
   pull_request:
     branches:
       - master
+      - research/financial-profile-v1-20261208
     paths:
       - "app/luna/**"
       - "app/api/luna/chart-annotations/**"
