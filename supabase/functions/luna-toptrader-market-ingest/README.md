@@ -1,20 +1,29 @@
 # LUNA TopTrader edge-function source sync
 
-Captured from active Supabase project on 2026-12-09 (Asia/Bangkok). This branch mirrors the code currently deployed, with one reviewed scheduler-guard correction. It does not deploy or alter the running functions.
+Captured from the active Supabase project on 2026-12-09 (Asia/Bangkok). The SHA-256 values below identify the deployed entrypoint source at capture time, before the branch-only deltas listed below. This branch does not deploy or alter the running functions.
 
-| Function | Active deployed version | Captured source SHA-256 |
+| Function | Active deployed version | Captured deployed entrypoint SHA-256 |
 |---|---:|---|
 | luna-toptrader-ws-ingest | 20 | 7b385d7cea657389ab367ff5431486e1e6b9607bb63413beafe8a3090fece088 |
 | luna-toptrader-market-ingest | 22 | 8a7e9382dc095756ccf568f45d1f2047f13ff1ec0c0689b5adf4a7cabb9645ef |
 
-## Priority polling schedule correction
+## Deliberate branch-only deltas
 
-The deployed cron schedules are full-universe sweeps at minutes 01, 16, 31, and 46, and priority-only polls at minutes 11, 26, 41, and 56. The deployed implementation skipped priority work whenever the minute modulo 5 equaled 1, which matches every priority schedule minute. Supabase request logs confirmed 22 in-market priority requests returned `PRIORITY_INGEST_SKIPPED_FOR_FULL_SWEEP`.
+- REST market ingest: fix the priority poll guard. The deployed condition `minute % 5 === 1` matched every configured priority minute. It now skips only full-universe minutes by using `isFullUniverseSweepMinute(minute)` (`minute % 15 === 1`).
+- WebSocket diagnostics: add a `priority_chunk` boolean to each chunk summary. This is telemetry only and does not affect event collection, Tick/Book parity, freshness, or acceptance.
+- The WebSocket holdings lookup retains the deployed `.retry(false)` behavior. The active deployed WS v20 entrypoint is otherwise mirrored without behavioral changes.
+- `quote-freshness.mjs` is copied unchanged. `priority-symbols.mjs` adds the tested full-sweep-minute predicate next to the existing queue-priority helper.
 
-This branch changes the guard to recognize only full-sweep minutes (minute modulo 15 equals 1), so the priority schedule can run at its configured times.
+## Priority polling schedule evidence
+
+The deployed cron schedules are full-universe sweeps at minutes 01, 16, 31, and 46, and priority-only polls at minutes 11, 26, 41, and 56. Supabase request logs confirmed 22 in-market priority requests returned `PRIORITY_INGEST_SKIPPED_FOR_FULL_SWEEP`.
+
+The corrected guard allows the already-configured priority REST data-fetch path to run at its schedule. This is retrieval for open paper holdings, queued paper orders, and verified shadow signal candidates; it does not create, submit, or fill orders.
 
 ## Safety boundary
 
-The correction only enables the already-configured priority REST data-fetch path for open paper holdings, queued paper orders, and verified shadow signal candidates. It does not create, submit, or fill orders; does not arm paper execution; and does not modify Raw Prices, Ledger, Orders, Fills, or Portfolio. Existing timestamp freshness, best-bid/ask parity, positive-depth, and source-verification gates remain unchanged.
-
-REST public market snapshots remain explicitly tagged observation-only and execution-ineligible unless the strict verified execution gate is met. This branch does not promote REST observations into execution-grade data.
+- Draft only; no Supabase Edge Function, cron schedule, database migration, or live service has been deployed by this branch.
+- No live orders are created or permitted. The code does not write Raw Prices, Ledger, Orders, Fills, or Portfolio.
+- v1.5 Paper Runtime remains paused and unarmed.
+- REST public market snapshots remain explicitly tagged observation-only and execution-ineligible. No REST observation is promoted into execution-grade data.
+- Existing timestamp freshness, best-bid/ask parity, positive-depth, source-verification, and fail-closed execution gates remain unchanged.
