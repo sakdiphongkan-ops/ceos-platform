@@ -38,7 +38,8 @@ test("annotation API requires a verified LUNA user and scopes every database ope
   assert.match(route, /getLunaUser/);
   assert.match(route, /if \(!user\).*AUTHENTICATION_REQUIRED/s);
   assert.match(route, /createAdminClient/);
-  assert.ok((route.match(/\.eq\("user_id", user\.id\)/g) ?? []).length >= 3);
+  assert.ok((route.match(/\.eq\("user_id", user\.id\)/g) ?? []).length >= 2);
+  assert.match(route, /user_id: user\.id/);
   assert.match(route, /onConflict: "user_id,symbol,interval"/);
   assert.match(route, /Cache-Control.*private, no-store/s);
   assert.match(route, /MAX_PAYLOAD_CHARS = 220_000/);
