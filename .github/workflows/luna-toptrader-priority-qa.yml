@@ -5,6 +5,7 @@ on:
     branches: [master]
     paths:
       - "supabase/functions/luna-toptrader-market-ingest/**"
+      - "supabase/migrations/*_luna_intraday_session_open_fast_path.sql"
       - "tests/luna2/toptrader-priority-schedule.test.mjs"
       - ".github/workflows/luna-toptrader-priority-qa.yml"
 
