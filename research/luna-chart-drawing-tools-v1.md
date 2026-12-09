@@ -1,6 +1,6 @@
 # LUNA Chart Drawing Tools — Research & Implementation Blueprint v1
 
-**Status:** Prototype code committed on a dedicated research branch; not merged or deployed  
+**Status:** Interactive prototype + authenticated server persistence committed on a dedicated research branch; not merged or deployed  
 **Branch:** `research/chart-drawing-tools-v1-20261209`  
 **Scope:** Chart rendering and user annotations only. No trading or portfolio changes.
 
@@ -116,9 +116,12 @@ Committed on `research/chart-drawing-tools-v1-20261209`:
 - Added toolbar tools for select/move, trend line, ray, horizontal support/resistance, vertical time marker and rectangle price zone.
 - Drawings are anchored to time and price and converted through the chart's public coordinate APIs. The user can select and drag a drawing or its anchors; Delete removes the selected drawing, and Clear All removes drawings for the current symbol/timeframe.
 - The chart supports the library's native scroll, zoom and touch gestures. The panel no longer truncates the 96 bars it already requests to 72.
-- Drawings are currently stored in browser `localStorage`, partitioned by symbol and timeframe. This survives reloads in the same browser only; it is **not** account-synced or cross-device persistence. A user-scoped Supabase table and RLS are still a later step, after schema review.
+- Drawings are persisted through `/api/luna/chart-annotations`, with `getLunaUser()` session verification on every request. API reads/writes are filtered by the verified `user_id`, symbol and interval; the service-role key remains server-only.
+- Added `public.luna_chart_annotation_sets` as a dedicated one-row-per-user/symbol/interval JSONB store. It has an FK to `auth.users(id)`, a 300-drawing cap, 256 KiB storage guard, RLS enabled, no `anon` / `authenticated` table privileges, and an explicit service-role-only policy. SQL verification confirmed public client roles cannot SELECT while `service_role` has required CRUD privileges.
+- The annotation API validates symbol/timeframe, payload size, drawing types, unique IDs, anchor counts, finite time/price values and colour format before persistence. Client saves are debounced to prevent a request per pointer-move. Browser `localStorage` is no longer used, avoiding drawing leakage between different signed-in accounts on a shared browser.
+- Database migrations are recorded as `20261209012711_luna_chart_annotation_sets_v1_20261209` and `20261209012742_luna_chart_annotation_service_role_policy_v1_20261209`, and the matching SQL source files are committed under `supabase/migrations/`.
 - Added the TradingView attribution notice and the chart logo/link.
-- Added a GitHub Actions TypeScript-check workflow with a focused `tsconfig.chart-drawing.json` so pre-existing unrelated repository diagnostics do not mask this chart's checks. The first repo-wide run did execute and found two chart diagnostics (string literal for ColorType and a redundant narrowed condition); both were corrected. The same run also reported pre-existing errors in `app/luna/unified/page.tsx` and unrelated `luna-th1h/src/*.test.ts` / `tests/browser/luna-compat.spec.ts`. The focused workflow has not yet reported a second run, so a clean TypeScript pass is **not confirmed**.
+- Added focused architecture tests for the new annotation table, API ownership checks, payload validation and source-verified market bars. GitHub Actions now runs those tests plus a focused TypeScript check covering the chart and route. The first repo-wide TypeScript check found two chart diagnostics (string literal for ColorType and a redundant narrowed condition); both were corrected. That run also surfaced pre-existing unrelated errors in `app/luna/unified/page.tsx`, `luna-th1h/src/*.test.ts` and `tests/browser/luna-compat.spec.ts`. The new focused CI run has not yet reported a passing result, so a clean pass is **not confirmed**.
 - This branch does not change production/main code, trading signals, orders, fills, ledger, portfolio or paper/live execution controls.
 
 This is a review prototype only. It has not been deployed to the live LUNA application. Confirm TypeScript CI and run desktop + Android interaction checks before considering a merge.
