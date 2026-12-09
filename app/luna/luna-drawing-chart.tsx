@@ -118,11 +118,6 @@ export default function LunaDrawingChart({
   const [notice, setNotice] = useState("เลือกเครื่องมือแล้วลากบนกราฟเพื่อวาดเส้น");
 
   const storageKey = `${STORAGE_PREFIX}${symbol}:${interval}`;
-  const selectedDrawing = useMemo(
-    () => drawings.find((drawing) => drawing.id === selectedId) ?? null,
-    [drawings, selectedId],
-  );
-
   const refreshOverlay = useCallback(() => {
     const chart = chartApiRef.current;
     const host = chartHostRef.current;
@@ -148,7 +143,7 @@ export default function LunaDrawingChart({
           autoSize: true,
           height: 320,
           layout: {
-            background: { type: "solid", color: "#fffdf7" },
+            background: { type: lightweightCharts.ColorType.Solid, color: "#fffdf7" },
             textColor: "#566156",
             fontFamily: "Inter, ui-sans-serif, system-ui, sans-serif",
             attributionLogo: true,
@@ -169,7 +164,7 @@ export default function LunaDrawingChart({
             barSpacing: 9,
             minBarSpacing: 3,
           },
-          crosshair: { mode: 1 },
+          crosshair: { mode: lightweightCharts.CrosshairMode.Normal },
           handleScroll: {
             mouseWheel: true,
             pressedMouseMove: true,
@@ -397,9 +392,11 @@ export default function LunaDrawingChart({
 
   const handlePointerDown = useCallback((event: ReactPointerEvent<SVGSVGElement>) => {
     if (activeTool === "select") {
-      const target = event.target as SVGElement;
-      const drawingIdValue = target.dataset.drawingId;
-      const anchorIndex = target.dataset.anchorIndex;
+      const target = event.target as Element;
+      const drawingIdValue = target.getAttribute("data-drawing-id")
+        ?? target.closest("[data-drawing-id]")?.getAttribute("data-drawing-id")
+        ?? undefined;
+      const anchorIndex = target.getAttribute("data-anchor-index") ?? undefined;
       if (!drawingIdValue) {
         setSelectedId(null);
         return;
@@ -494,6 +491,7 @@ export default function LunaDrawingChart({
 
   const cancelDraft = useCallback(() => {
     pointerDragRef.current = null;
+    editRef.current = null;
     pendingAnchorRef.current = null;
     setPreview(null);
     setPreviewPoint(null);
