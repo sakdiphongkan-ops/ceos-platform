@@ -14,7 +14,7 @@ const BUCKET = "luna-derived-archive";
 const DATASET_ID = "1af83c59-a56f-461f-b03e-f3d04e67e384";
 const CUTOFF = "2026-06-01";
 const MAX_FILE_BYTES = 50 * 1024 * 1024;
-const MAX_RAW_PAYLOAD_BYTES = 40 * 1024 * 1024;
+const MAX_RAW_PAYLOAD_BYTES = 32 * 1024 * 1024;
 const PAGE_SIZE = 500;
 
 const supabase = createClient(SUPABASE_URL, SERVICE_KEY, {
@@ -87,7 +87,7 @@ async function gunzip(compressed: Uint8Array): Promise<Uint8Array> {
       total += value.byteLength;
       if (total > MAX_RAW_PAYLOAD_BYTES) {
         await reader.cancel();
-        throw new Error("ARCHIVE_RAW_PAYLOAD_EXCEEDS_40MB_LIMIT");
+        throw new Error("ARCHIVE_RAW_PAYLOAD_EXCEEDS_32MB_LIMIT");
       }
       chunks.push(value);
     }
@@ -285,7 +285,7 @@ async function archiveMonth(monthEnd: string) {
   const rawText = joinNdjsonRows([...factorRows, ...rankRows]);
   const raw = new TextEncoder().encode(rawText);
   if (raw.byteLength > MAX_RAW_PAYLOAD_BYTES) {
-    throw new Error("ARCHIVE_RAW_PAYLOAD_EXCEEDS_40MB_RPC_LIMIT");
+    throw new Error("ARCHIVE_RAW_PAYLOAD_EXCEEDS_32MB_RPC_LIMIT");
   }
   const compressed = await gzip(raw);
   if (compressed.byteLength > MAX_FILE_BYTES) throw new Error("ARCHIVE_FILE_EXCEEDS_50MB_LIMIT");
