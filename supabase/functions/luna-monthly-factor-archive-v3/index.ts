@@ -300,7 +300,21 @@ async function archiveMonth(monthEnd: string) {
     new Blob([ownedArrayBuffer(compressed)], { type: "application/gzip" }),
     { upsert: false, contentType: "application/gzip", cacheControl: "0" },
   );
-  if (upload.error) throw new Error("ARCHIVE_UPLOAD_FAILED: " + upload.error.message);
+  if (upload.error) {
+    // A previous attempt may have uploaded the object but failed before writing
+    // the semantic manifest. Resume only when the existing object is byte-identical.
+    const existing = await supabase.storage.from(BUCKET).download(objectPath);
+    if (existing.error || !existing.data) {
+      throw new Error("ARCHIVE_UPLOAD_FAILED: " + upload.error.message);
+    }
+    const existingBytes = new Uint8Array(await existing.data.arrayBuffer());
+    if (
+      existingBytes.byteLength !== compressed.byteLength
+      || await sha256(existingBytes) !== compressedSha
+    ) {
+      throw new Error("ARCHIVE_OBJECT_EXISTS_WITH_DIFFERENT_CONTENT");
+    }
+  }
 
   const downloaded = await supabase.storage.from(BUCKET).download(objectPath);
   if (downloaded.error || !downloaded.data) {
