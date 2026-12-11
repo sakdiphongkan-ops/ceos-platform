@@ -17,7 +17,7 @@ END;
 $roles$;
 
 CREATE SCHEMA IF NOT EXISTS private;
-GRANT USAGE ON SCHEMA private TO service_role;
+GRANT USAGE ON SCHEMA public, private TO service_role;
 
 CREATE TABLE private.luna_research_monthly_price_factors_v2 (
   dataset_id uuid NOT NULL,
