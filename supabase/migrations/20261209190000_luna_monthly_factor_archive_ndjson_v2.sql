@@ -571,3 +571,4 @@ GRANT EXECUTE ON FUNCTION public.luna_restore_monthly_factor_archive_ndjson_v2(u
 REVOKE ALL ON FUNCTION public.luna_list_monthly_factor_archive_months_v2(uuid,date)
   FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.luna_list_monthly_factor_archive_months_v2(uuid,date)
+  TO service_role;
