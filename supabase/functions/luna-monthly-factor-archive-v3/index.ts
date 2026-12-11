@@ -75,10 +75,32 @@ async function gzip(raw: Uint8Array): Promise<Uint8Array> {
 }
 
 async function gunzip(compressed: Uint8Array): Promise<Uint8Array> {
-  const output = await new Response(
-    new Blob([ownedArrayBuffer(compressed)]).stream().pipeThrough(new DecompressionStream("gzip")),
-  ).arrayBuffer();
-  return new Uint8Array(output);
+  const stream = new Blob([ownedArrayBuffer(compressed)]).stream()
+    .pipeThrough(new DecompressionStream("gzip"));
+  const reader = stream.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > MAX_RAW_PAYLOAD_BYTES) {
+        await reader.cancel();
+        throw new Error("ARCHIVE_RAW_PAYLOAD_EXCEEDS_40MB_LIMIT");
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const output = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    output.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return output;
 }
 
 function decodeUtf8(bytes: Uint8Array): string {
