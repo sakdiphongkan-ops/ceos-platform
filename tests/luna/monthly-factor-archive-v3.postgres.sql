@@ -180,6 +180,13 @@ BEGIN
   IF v_manifest->>'status' <> 'VERIFIED_POSTGRES_NDJSON_V2' THEN
     RAISE EXCEPTION 'POSTGRES_MANIFEST_VERIFICATION_FAILED';
   END IF;
+  IF position(
+       'pg_advisory_xact_lock' IN pg_get_functiondef(
+         'public.luna_record_monthly_factor_archive_manifest_v2(uuid,date,text,text,text,bigint,bigint,text,text)'::regprocedure
+       )
+     ) = 0 THEN
+    RAISE EXCEPTION 'POSTGRES_MANIFEST_CONCURRENCY_LOCK_MISSING';
+  END IF;
 
   -- A payload with one numeric value changed must not pass the recorded signature.
   v_bad_payload := replace(
