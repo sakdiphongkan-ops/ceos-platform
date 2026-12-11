@@ -23,6 +23,9 @@ proven. The existing v1 archive and manifests are retained unchanged.
    downloads the object, and checks compressed/raw SHA-256 plus byte-for-byte readback.
 4. A PostgreSQL validator parses the readback NDJSON into the actual factor/rank table
    types and recomputes the same row counts and MD5 signatures used by the source tables.
+   Manifest creation is serialized by a per-dataset/month transaction advisory lock;
+   retries can reuse an existing unmanifested object only when its SHA-256 and byte count
+   exactly match the newly generated payload.
 5. A v2 manifest is marked `VERIFIED` only after that PostgreSQL payload signature
    matches either the current source tables (first archive) or the existing v2 manifest
    (revalidation).
