@@ -51,5 +51,5 @@ dependencies. January's older v1 checksum mismatch must not be bypassed.
 - No strategy, signal, Tick/Book execution gate, or broker setting is changed.
 - The worker uses the existing private `luna-derived-archive` bucket and the existing
   scheduler-token validation path; it introduces no new paid service.
-- Semantic validation is limited to raw NDJSON payloads up to 40 MiB to stay below the
+- Semantic validation is limited to raw NDJSON payloads up to 32 MiB to stay below the
   RPC request budget; compressed Storage objects remain capped at 50 MiB.
