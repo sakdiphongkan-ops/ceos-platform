@@ -83,14 +83,7 @@ Deno.test("SQL migration verifies exported payload semantics before manifest app
 });
 
 Deno.test("nested escaped lookalike table_kind cannot spoof the wrapper kind", () => {
-  const line = JSON.stringify({
-    table_kind: "FACTORS",
-    row: {
-      symbol: "AAA",
-      source: 'provider payload says "table_kind":"RANKS"',
-      close: 0.123456789012345678901234567890123456789,
-    },
-  });
+  const line = '{"table_kind":"FACTORS","row":{"symbol":"AAA","source":"provider payload says \\"table_kind\\":\\"RANKS\\"","close":0.123456789012345678901234567890123456789}}';
   if (countRowsByKind([line]).factors !== 1) {
     throw new Error("Nested text spoofed the NDJSON wrapper discriminator");
   }
