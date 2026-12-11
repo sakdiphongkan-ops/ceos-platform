@@ -98,3 +98,23 @@ Deno.test("nested escaped lookalike table_kind cannot spoof the wrapper kind", (
     throw new Error("The original numeric lexeme was rewritten");
   }
 });
+
+Deno.test("SQL archive validator covers required typed fields and payload byte limits", async () => {
+  const migration = await Deno.readTextFile(
+    new URL("../../migrations/20261209190000_luna_monthly_factor_archive_ndjson_v2.sql", import.meta.url),
+  );
+  for (const token of [
+    "octet_length(p_rows_ndjson) > 40 * 1024 * 1024",
+    "p_raw_bytes <> octet_length(p_rows_ndjson)",
+    "is_pit_verified IS NULL",
+    "updated_at IS NULL",
+    "adj_close IS NULL",
+    "created_at IS NULL",
+    "REVOKE ALL ON FUNCTION private.luna_validate_monthly_factor_archive_ndjson_v2",
+    "GRANT EXECUTE ON FUNCTION private.luna_validate_monthly_factor_archive_ndjson_v2",
+  ]) {
+    if (!migration.includes(token)) {
+      throw new Error("Missing archive integrity contract: " + token);
+    }
+  }
+});
