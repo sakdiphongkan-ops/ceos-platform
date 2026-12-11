@@ -27,6 +27,7 @@ CREATE TABLE IF NOT EXISTS private.luna_monthly_factor_archive_manifest_v2 (
 ALTER TABLE private.luna_monthly_factor_archive_manifest_v2 ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON TABLE private.luna_monthly_factor_archive_manifest_v2 FROM PUBLIC, anon, authenticated;
 GRANT ALL ON TABLE private.luna_monthly_factor_archive_manifest_v2 TO service_role;
+GRANT USAGE ON SCHEMA public, private TO service_role;
 
 CREATE OR REPLACE FUNCTION public.luna_export_monthly_factor_archive_ndjson_page_v2(
   p_dataset_id uuid,
