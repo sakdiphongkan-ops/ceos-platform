@@ -111,3 +111,18 @@ Deno.test("SQL archive validator covers required typed fields and payload byte l
     }
   }
 });
+
+Deno.test("archive worker only resumes pre-existing objects after exact SHA-256 match", async () => {
+  const worker = await Deno.readTextFile(
+    new URL("./index.ts", import.meta.url),
+  );
+  if (!worker.includes("ARCHIVE_OBJECT_EXISTS_WITH_DIFFERENT_CONTENT")) {
+    throw new Error("Worker does not reject conflicting orphaned objects");
+  }
+  if (!worker.includes("existingBytes.byteLength !== compressed.byteLength")) {
+    throw new Error("Worker does not compare orphaned object byte length");
+  }
+  if (!worker.includes("await sha256(existingBytes) !== compressedSha")) {
+    throw new Error("Worker does not compare orphaned object SHA-256");
+  }
+});
