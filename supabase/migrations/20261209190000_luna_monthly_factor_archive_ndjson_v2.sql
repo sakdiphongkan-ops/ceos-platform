@@ -350,6 +350,12 @@ BEGIN
   IF p_month_end IS NULL OR p_rows_ndjson IS NULL THEN
     RAISE EXCEPTION 'ARCHIVE_MANIFEST_REQUIRED_FIELDS_MISSING';
   END IF;
+
+  -- Serialize manifest creation for this dataset/month to close the SELECT/UPSERT race.
+  PERFORM pg_advisory_xact_lock(
+    hashtextextended(p_dataset_id::text || ':' || p_month_end::text, 0)
+  );
+
   IF octet_length(p_rows_ndjson) > 32 * 1024 * 1024
      OR p_raw_bytes <> octet_length(p_rows_ndjson)
      OR p_compressed_bytes <= 0
