@@ -14,6 +14,7 @@ const BUCKET = "luna-derived-archive";
 const DATASET_ID = "1af83c59-a56f-461f-b03e-f3d04e67e384";
 const CUTOFF = "2026-06-01";
 const MAX_FILE_BYTES = 50 * 1024 * 1024;
+const MAX_RAW_PAYLOAD_BYTES = 40 * 1024 * 1024;
 const PAGE_SIZE = 500;
 
 const supabase = createClient(SUPABASE_URL, SERVICE_KEY, {
@@ -187,6 +188,13 @@ async function archiveMonth(monthEnd: string) {
     if (existingError || !existingBlob) {
       throw new Error("VERIFIED_V2_MANIFEST_OBJECT_MISSING: " + (existingError?.message ?? "no object"));
     }
+    if (
+      existingManifest.bucket_id !== BUCKET
+      || objectPath !== buildArchiveObjectPath(DATASET_ID, monthEnd)
+      || existingManifest.payload_format !== "POSTGRES_ROW_NDJSON_V2"
+    ) {
+      throw new Error("EXISTING_V2_ARCHIVE_MANIFEST_SCOPE_MISMATCH");
+    }
     const existingBytes = new Uint8Array(await existingBlob.arrayBuffer());
     if (
       await sha256(existingBytes) !== existingManifest.compressed_sha256
@@ -194,12 +202,40 @@ async function archiveMonth(monthEnd: string) {
     ) {
       throw new Error("EXISTING_V2_ARCHIVE_OBJECT_INTEGRITY_MISMATCH");
     }
+    const existingRaw = await gunzip(existingBytes);
+    if (
+      await sha256(existingRaw) !== existingManifest.raw_sha256
+      || existingRaw.byteLength !== Number(existingManifest.raw_bytes)
+    ) {
+      throw new Error("EXISTING_V2_ARCHIVE_RAW_INTEGRITY_MISMATCH");
+    }
+    const existingText = decodeUtf8(existingRaw);
+    // Re-run PostgreSQL semantic signature verification on an idempotent
+    // archive request; a file hash alone does not validate typed row content.
+    const { data: revalidated, error: revalidateError } = await supabase.rpc(
+      "luna_record_monthly_factor_archive_manifest_v2",
+      {
+        p_dataset_id: DATASET_ID,
+        p_month_end: monthEnd,
+        p_bucket_id: BUCKET,
+        p_object_path: objectPath,
+        p_rows_ndjson: existingText,
+        p_raw_bytes: existingRaw.byteLength,
+        p_compressed_bytes: existingBytes.byteLength,
+        p_raw_sha256: existingManifest.raw_sha256,
+        p_compressed_sha256: existingManifest.compressed_sha256,
+      },
+    );
+    if (revalidateError) {
+      throw new Error("EXISTING_V2_ARCHIVE_POSTGRES_REVALIDATION_FAILED: " + revalidateError.message);
+    }
     return {
       month_end: monthEnd,
-      status: "ALREADY_ARCHIVED_AND_OBJECT_RECHECKED",
+      status: "ALREADY_ARCHIVED_AND_SEMANTICALLY_REVALIDATED",
       object_path: objectPath,
       compressed_bytes: existingBytes.byteLength,
       compressed_sha256: existingManifest.compressed_sha256,
+      postgres_validation: revalidated,
     };
   }
 
@@ -226,6 +262,9 @@ async function archiveMonth(monthEnd: string) {
 
   const rawText = joinNdjsonRows([...factorRows, ...rankRows]);
   const raw = new TextEncoder().encode(rawText);
+  if (raw.byteLength > MAX_RAW_PAYLOAD_BYTES) {
+    throw new Error("ARCHIVE_RAW_PAYLOAD_EXCEEDS_40MB_RPC_LIMIT");
+  }
   const compressed = await gzip(raw);
   if (compressed.byteLength > MAX_FILE_BYTES) throw new Error("ARCHIVE_FILE_EXCEEDS_50MB_LIMIT");
 
@@ -321,9 +360,16 @@ async function restoreMonth(monthEnd: string) {
   if (!manifest || manifest.status !== "VERIFIED") {
     throw new Error("VERIFIED_V2_MONTHLY_FACTOR_ARCHIVE_REQUIRED");
   }
+  if (
+    manifest.bucket_id !== BUCKET
+    || manifest.object_path !== buildArchiveObjectPath(DATASET_ID, monthEnd)
+    || manifest.payload_format !== "POSTGRES_ROW_NDJSON_V2"
+  ) {
+    throw new Error("RESTORE_ARCHIVE_MANIFEST_SCOPE_MISMATCH");
+  }
 
   const { data: blob, error: downloadError } = await supabase.storage
-    .from(String(manifest.bucket_id))
+    .from(BUCKET)
     .download(String(manifest.object_path));
   if (downloadError || !blob) {
     throw new Error("RESTORE_DOWNLOAD_FAILED: " + (downloadError?.message ?? "no object"));
@@ -338,7 +384,8 @@ async function restoreMonth(monthEnd: string) {
 
   const raw = await gunzip(compressed);
   if (
-    await sha256(raw) !== manifest.raw_sha256
+    raw.byteLength > MAX_RAW_PAYLOAD_BYTES
+    || await sha256(raw) !== manifest.raw_sha256
     || raw.byteLength !== Number(manifest.raw_bytes)
   ) {
     throw new Error("RESTORE_RAW_SHA256_MISMATCH");
