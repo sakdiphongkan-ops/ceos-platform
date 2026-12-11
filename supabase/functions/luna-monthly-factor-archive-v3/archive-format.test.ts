@@ -104,7 +104,7 @@ Deno.test("SQL archive validator covers required typed fields and payload byte l
     new URL("../../migrations/20261209190000_luna_monthly_factor_archive_ndjson_v2.sql", import.meta.url),
   );
   for (const token of [
-    "octet_length(p_rows_ndjson) > 40 * 1024 * 1024",
+    "octet_length(p_rows_ndjson) > 32 * 1024 * 1024",
     "p_raw_bytes <> octet_length(p_rows_ndjson)",
     "is_pit_verified IS NULL",
     "updated_at IS NULL",
