@@ -108,9 +108,11 @@ async function collectChunk(
   subscriptionMode: SubscriptionMode = "both",
 ) {
   const latestTicks = new Map<string, TickEvent>();
+  const latestTrades = new Map<string, TickEvent>();
   const latestBooks = new Map<string, BookEvent>();
   const errors: string[] = [];
   const metrics = emptyWsChunkMetrics();
+  let tradeFrames = 0;
   let opened = false, subscribeSent = false, frameCount = 0;
   await new Promise<void>((resolve) => {
     let finished = false;
@@ -179,11 +181,26 @@ async function collectChunk(
                 continue;
               }
               metrics.validTickFrames++;
+              const tickEvent: TickEvent = {
+                ts,
+                bid,
+                ask,
+                last,
+                isTrade: typeof data?.isTrade === "boolean" ? data.isTrade : null,
+                raw: data,
+              };
               const prev = latestTicks.get(symbol);
               if (!prev || ts.getTime() >= prev.ts.getTime()) {
-                latestTicks.set(symbol, {ts,bid,ask,last,isTrade:typeof data?.isTrade==="boolean"?data.isTrade:null,raw:data});
+                latestTicks.set(symbol, tickEvent);
               } else {
                 metrics.olderTickFramesIgnored++;
+              }
+              if (tickEvent.isTrade === true) {
+                tradeFrames++;
+                const priorTrade = latestTrades.get(symbol);
+                if (!priorTrade || ts.getTime() >= priorTrade.ts.getTime()) {
+                  latestTrades.set(symbol, tickEvent);
+                }
               }
             } else if (type === "book") {
               const b = bestBook(data);
@@ -209,24 +226,28 @@ async function collectChunk(
       clearTimeout(timer); finish();
     }
   });
-  return {opened, subscribeSent, frameCount, latestTicks, latestBooks, errors, metrics};
+  return {opened, subscribeSent, frameCount, latestTicks, latestTrades, latestBooks, tradeFrames, errors, metrics};
 }
 async function sha256(value:string) {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
   return Array.from(new Uint8Array(digest)).map(b=>b.toString(16).padStart(2,"0")).join("");
 }
-async function runProbeOnly(input: unknown[], requestedMode: unknown = "both") {
+async function runProbeOnly(input: unknown[], requestedMode: unknown = "both", requestedListenMs: unknown = 3000) {
   const symbols = [...new Set(input.map(x=>String(x).trim().toUpperCase()).filter(x=>/^[A-Z0-9._&-]{1,20}$/.test(x)))].slice(0,10);
   if(!symbols.length) throw new Error("EMPTY_SYMBOL_LIST");
   const subscriptionMode = normalizeSubscriptionMode(requestedMode);
-  const c = await collectChunk(symbols, 3_000, subscriptionMode);
+  const requestedMs = Number(requestedListenMs);
+  const listenMs = Number.isFinite(requestedMs) ? Math.max(1_000,Math.min(10_000,Math.floor(requestedMs))) : 3_000;
+  const c = await collectChunk(symbols, listenMs, subscriptionMode);
   return {
     ok:true,status:c.opened?"PROBE_CONNECTED":"PROBE_CONNECTION_FAILED",
     no_database_writes:true,no_orders_created:true,live_execution_allowed:false,source:"TOPTRADER_PUBLIC_WEBSOCKET",
-    requested_symbols:symbols,subscription_mode:subscriptionMode,
+    requested_symbols:symbols,subscription_mode:subscriptionMode,listen_window_ms:listenMs,
     query_subscription_used:subscriptionMode!=="message",
     opened:c.opened,explicit_subscribe_sent:c.subscribeSent,frame_messages:c.frameCount,
     frame_metrics:c.metrics,
+    trade_frames_received:c.tradeFrames,
+    trade_symbols:[...c.latestTrades.keys()],
     tick_symbols:[...c.latestTicks.keys()],book_symbols:[...c.latestBooks.keys()],errors:c.errors,
     note:"Diagnostic only. No-event results do not prove a symbol is unsupported and never authorize execution."
   };
@@ -240,7 +261,8 @@ Deno.serve(async (req: Request) => {
   try {
     if(body?.probe_only===true) return json(await runProbeOnly(
       Array.isArray(body.symbols)?body.symbols:["PTT","KBANK","AOT","ADVANC"],
-      body.subscription_mode
+      body.subscription_mode,
+      body.listen_ms
     ));
 
     if(!(await inMarketWindow())) return json({
@@ -256,30 +278,74 @@ Deno.serve(async (req: Request) => {
     const symbols = [...new Set((uni.data??[]).map((r:any)=>String(r.symbol??"").trim().toUpperCase()).filter((s:string)=>/^[A-Z0-9._&-]{1,20}$/.test(s)))];
     if(!symbols.length) return json({ok:false,status:"EMPTY_ACTIVE_UNIVERSE"},503);
 
+    // Prioritize carried-forward paper holdings without weakening any quote/Book gate.
+    // This ensures the scarce 7-second WebSocket sampling window is spent on risk-bearing
+    // positions before the broad market universe.
+    const heldQuery = supabase
+      .from("luna_paper_live_positions")
+      .select("symbol")
+      .eq("experiment_code","LUNA-PAPER-LIVE-15M-V15-PILOT")
+      .gt("qty",0)
+      .order("symbol",{ascending:true});
+    // The deployed runtime exposes retry(false), but the repository's Supabase
+    // type package does not declare it. Keep the runtime behavior and localize
+    // the compatibility assertion to this method call.
+    const heldResult = await (heldQuery as any).retry(false);
+    if(heldResult.error) return json({
+      ok:false,status:"HELD_POSITION_QUERY_FAILED",
+      no_database_writes:true,no_orders_created:true,
+      error:heldResult.error.message
+    },503);
+
+    const activeSet = new Set(symbols);
+    const heldRows = (heldResult.data ?? []) as Array<{ symbol?: unknown }>;
+    const heldSymbols: string[] = [...new Set(heldRows
+      .map((r) => String(r.symbol ?? "").trim().toUpperCase())
+      .filter((symbol) => /^[A-Z0-9._&-]{1,20}$/.test(symbol)))];
+    const prioritySymbols: string[] = heldSymbols.filter((symbol) => activeSet.has(symbol));
+    const prioritySet = new Set(prioritySymbols);
+    const missingPrioritySymbols = heldSymbols.filter((s:string)=>!activeSet.has(s));
+    const remainingSymbols = symbols.filter((s:string)=>!prioritySet.has(s));
+
     const chunks:string[][]=[];
-    for(let i=0;i<symbols.length;i+=CHUNK_SIZE) chunks.push(symbols.slice(i,i+CHUNK_SIZE));
+    const priorityChunkCount = Math.ceil(prioritySymbols.length/CHUNK_SIZE);
+    for(let i=0;i<prioritySymbols.length;i+=CHUNK_SIZE) {
+      chunks.push(prioritySymbols.slice(i,i+CHUNK_SIZE));
+    }
+    for(let i=0;i<remainingSymbols.length;i+=CHUNK_SIZE) {
+      chunks.push(remainingSymbols.slice(i,i+CHUNK_SIZE));
+    }
     const collected = await Promise.all(chunks.map(chunk=>collectChunk(chunk,LISTEN_MS,"both")));
-    const chunkDiagnostics = collected.map((c,index)=>summarizeWsChunk({
-      chunkIndex:index+1,
-      requestedSymbols:chunks[index],
-      subscriptionMode:"both",
-      opened:c.opened,
-      explicitSubscribeSent:c.subscribeSent,
-      frameMessages:c.frameCount,
-      tickSymbols:c.latestTicks.size,
-      bookSymbols:c.latestBooks.size,
-      metrics:c.metrics,
-      errors:c.errors,
+    const chunkDiagnostics = collected.map((c,index)=>({
+      ...summarizeWsChunk({
+        chunkIndex:index+1,
+        requestedSymbols:chunks[index],
+        priority_chunk:index<priorityChunkCount,
+        subscriptionMode:"both",
+        opened:c.opened,
+        explicitSubscribeSent:c.subscribeSent,
+        frameMessages:c.frameCount,
+        tickSymbols:c.latestTicks.size,
+        bookSymbols:c.latestBooks.size,
+        metrics:c.metrics,
+        errors:c.errors,
+      }),
+      trade_frames_received:c.tradeFrames,
+      trade_symbols:c.latestTrades.size,
     }));
-    const tickMap = new Map<string,TickEvent>(), bookMap = new Map<string,BookEvent>();
+    const tickMap = new Map<string,TickEvent>();
+    const tradeMap = new Map<string,TickEvent>();
+    const bookMap = new Map<string,BookEvent>();
     const errors:string[]=[];
-    let frames=0, opened=0, subscribed=0;
+    let frames=0, opened=0, subscribed=0, tradeFrames=0;
     for(const c of collected){
       if(c.opened) opened++;
       if(c.subscribeSent) subscribed++;
       frames+=c.frameCount;
+      tradeFrames+=c.tradeFrames;
       errors.push(...c.errors);
       for(const [s,t] of c.latestTicks){const p=tickMap.get(s);if(!p||t.ts>p.ts)tickMap.set(s,t);}
+      for(const [s,t] of c.latestTrades){const p=tradeMap.get(s);if(!p||t.ts>p.ts)tradeMap.set(s,t);}
       for(const [s,b] of c.latestBooks){const p=bookMap.get(s);if(!p||b.ts>p.ts)bookMap.set(s,b);}
     }
     const now=Date.now();
@@ -296,7 +362,7 @@ Deno.serve(async (req: Request) => {
       ask_diff_abs:number|null;
     }> = [];
     for(const symbol of symbols){
-      const t=tickMap.get(symbol), b=bookMap.get(symbol);
+      const t=tickMap.get(symbol), trade=tradeMap.get(symbol), b=bookMap.get(symbol);
       if(!t||!b){pairMissing++;continue;}
       const tickAge=now-t.ts.getTime(), bookAge=now-b.ts.getTime(), skew=Math.abs(t.ts.getTime()-b.ts.getTime());
       if(tickAge < -2_000 || tickAge > MAX_TICK_AGE_MS || bookAge < -2_000 || bookAge > MAX_BOOK_AGE_MS || skew > MAX_PAIR_SKEW_MS){stale++;continue;}
@@ -328,18 +394,35 @@ Deno.serve(async (req: Request) => {
         continue;
       }
       const snapshotTs=Math.min(t.ts.getTime(),b.ts.getTime());
+      const tradeAgeMs=trade ? now-trade.ts.getTime() : null;
+      const freshTrade=Boolean(trade)
+        && tradeAgeMs !== null
+        && tradeAgeMs >= -2_000
+        && tradeAgeMs <= MAX_TICK_AGE_MS;
       valid.push({
-        symbol,ts:new Date(snapshotTs).toISOString(),bid:t.bid,ask:t.ask,last:t.last,
-        bid_size:b.best.bidSize,ask_size:b.best.askSize,
+        symbol,
+        ts:new Date(snapshotTs).toISOString(),
+        bid:t.bid,
+        ask:t.ask,
+        last:freshTrade ? trade!.last : t.last,
+        bid_size:b.best.bidSize,
+        ask_size:b.best.askSize,
         raw:{
           provider:"TOPTRADER_PUBLIC_WEBSOCKET",
           tick_event_ts:t.ts.toISOString(),
-          trade_datetime:t.isTrade===true?t.ts.toISOString():null,
           quote_datetime:t.isTrade===false?t.ts.toISOString():null,
+          trade_datetime:freshTrade ? trade!.ts.toISOString() : null,
+          trade_price:freshTrade ? trade!.last : null,
+          latest_trade_event_ts:trade?.ts.toISOString() ?? null,
+          trade_event_age_ms:freshTrade ? Math.round(tradeAgeMs!) : null,
           book_event_ts:b.ts.toISOString(),
-          tick_age_ms:Math.round(tickAge),book_age_ms:Math.round(bookAge),
-          event_pair_skew_ms:Math.round(skew),tick_is_trade:t.isTrade,
-          top_bids:b.best.bids.slice(0,2),top_asks:b.best.asks.slice(0,2)
+          tick_age_ms:Math.round(tickAge),
+          book_age_ms:Math.round(bookAge),
+          event_pair_skew_ms:Math.round(skew),
+          tick_is_trade:t.isTrade,
+          trade_event_present:freshTrade,
+          top_bids:b.best.bids.slice(0,2),
+          top_asks:b.best.asks.slice(0,2)
         }
       });
     }
@@ -355,13 +438,28 @@ Deno.serve(async (req: Request) => {
       else if(ingest.data?.accepted===true){accepted.push({count:rows.length,batch_id:ingest.data.batch_id,idempotent:ingest.data.idempotent===true});}
       else rejected.push({count:rows.length,reason:ingest.data?.reject_reason??"UNKNOWN_REJECTION"});
     }
+    const validSymbolSet = new Set(valid.map((row:any)=>String(row.symbol??"").toUpperCase()));
+    const priorityValidSymbols = prioritySymbols.filter((symbol:string)=>validSymbolSet.has(symbol));
+    const priorityMissingSymbols = prioritySymbols.filter((symbol:string)=>!validSymbolSet.has(symbol));
     return json({
       ok:accepted.length>0,
       status:accepted.length>0?"INGESTED_VERIFIED_TOPTRADER_WS":(valid.length===0?"NO_FRESH_MATCHED_WS_BOOK":"INGEST_REJECTED"),
       source:SOURCE,mode:"paper_only",live_orders_created:false,paper_orders_created:false,
-      symbols_requested:symbols.length,listen_window_ms:LISTEN_MS,websocket_connections:chunks.length,websocket_connections_opened:opened,
+      symbols_requested:symbols.length,
+      held_symbols_requested:heldSymbols.length,
+      held_symbols_in_active_universe:prioritySymbols.length,
+      held_symbols_missing_from_active_universe:missingPrioritySymbols,
+      held_symbols_valid_two_sided_matches:priorityValidSymbols.length,
+      held_symbols_missing_or_invalid:priorityMissingSymbols,
+      priority_chunk_count:priorityChunkCount,
+      listen_window_ms:LISTEN_MS,websocket_connections:chunks.length,websocket_connections_opened:opened,
       websocket_connections_subscribe_sent:subscribed,
-      frames_received:frames,tick_symbols:tickMap.size,book_symbols:bookMap.size,
+      frames_received:frames,
+       tick_symbols:tickMap.size,
+       trade_frames_received:tradeFrames,
+       trade_symbols:tradeMap.size,
+       fresh_trade_symbols:valid.filter((row:any)=>row.raw?.trade_event_present===true).length,
+       book_symbols:bookMap.size,
       valid_two_sided_matches:valid.length,missing_tick_or_book:pairMissing,stale_pairs:stale,mismatch_pairs:mismatch,
       mismatch_reason_counts:mismatchReasonCounts,
       mismatch_diagnostics:mismatchDiagnostics,
