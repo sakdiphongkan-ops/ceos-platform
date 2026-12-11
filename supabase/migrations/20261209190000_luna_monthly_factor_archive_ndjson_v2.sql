@@ -157,8 +157,8 @@ BEGIN
   IF p_month_end >= date '2026-06-01' THEN
     RAISE EXCEPTION 'MONTH_WITHIN_ONLINE_RETENTION_WINDOW';
   END IF;
-  IF octet_length(p_rows_ndjson) > 40 * 1024 * 1024 THEN
-    RAISE EXCEPTION 'ARCHIVE_PAYLOAD_EXCEEDS_40MB_RPC_LIMIT';
+  IF octet_length(p_rows_ndjson) > 32 * 1024 * 1024 THEN
+    RAISE EXCEPTION 'ARCHIVE_PAYLOAD_EXCEEDS_32MB_RPC_LIMIT';
   END IF;
 
   WITH lines AS MATERIALIZED (
@@ -349,7 +349,7 @@ BEGIN
   IF p_month_end IS NULL OR p_rows_ndjson IS NULL THEN
     RAISE EXCEPTION 'ARCHIVE_MANIFEST_REQUIRED_FIELDS_MISSING';
   END IF;
-  IF octet_length(p_rows_ndjson) > 40 * 1024 * 1024
+  IF octet_length(p_rows_ndjson) > 32 * 1024 * 1024
      OR p_raw_bytes <> octet_length(p_rows_ndjson)
      OR p_compressed_bytes <= 0
      OR p_raw_sha256 !~ '^[0-9a-f]{64}
