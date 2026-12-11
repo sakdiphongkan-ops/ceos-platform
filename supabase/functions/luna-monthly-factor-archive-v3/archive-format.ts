@@ -11,12 +11,29 @@ export function splitNdjsonRows(payload: string): string[] {
 
 // Inspect only the envelope discriminator. Never JSON.parse and re-stringify
 // the nested row: PostgreSQL NUMERIC lexemes must remain byte-for-byte intact.
+// Parse only to read the wrapper discriminator. The original line is kept
+// untouched, and the nested row is never re-stringified, so NUMERIC lexemes
+// remain byte-for-byte intact.
 export function tableKindForLine(line: string): TableKind {
-  const match = line.match(/"table_kind"\s*:\s*"(FACTORS|RANKS)"/);
-  if (!match) throw new Error("ARCHIVE_ROW_KIND_INVALID");
-  return match[1] as TableKind;
+  let envelope: unknown;
+  try {
+    envelope = JSON.parse(line);
+  } catch {
+    throw new Error("ARCHIVE_ROW_JSON_INVALID");
+  }
+  if (typeof envelope !== "object" || envelope === null || Array.isArray(envelope)) {
+    throw new Error("ARCHIVE_ROW_WRAPPER_INVALID");
+  }
+  const kind = (envelope as { table_kind?: unknown }).table_kind;
+  if (kind !== "FACTORS" && kind !== "RANKS") {
+    throw new Error("ARCHIVE_ROW_KIND_INVALID");
+  }
+  const row = (envelope as { row?: unknown }).row;
+  if (typeof row !== "object" || row === null || Array.isArray(row)) {
+    throw new Error("ARCHIVE_ROW_CONTENT_INVALID");
+  }
+  return kind;
 }
-
 export function countRowsByKind(rows: string[]): { factors: number; ranks: number } {
   let factors = 0;
   let ranks = 0;
