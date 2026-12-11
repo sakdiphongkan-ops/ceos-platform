@@ -15,7 +15,21 @@ permissions:
 jobs:
   archive-ndjson-contract:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
     steps:
       - uses: actions/checkout@v4
 
@@ -28,6 +42,17 @@ jobs:
 
       - name: Run raw NDJSON and numeric-lexeme tests
         run: deno test --allow-read supabase/functions/luna-monthly-factor-archive-v3/archive-format.test.ts
+
+      - name: Install PostgreSQL client
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql-client
+
+      - name: Apply migration and test real PostgreSQL export, validation, and restore
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres
+        run: |
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f tests/luna/monthly-factor-archive-v3.postgres.sql
 
       - name: Verify migration and source files are present
         run: |
