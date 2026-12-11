@@ -353,7 +353,10 @@ BEGIN
   IF octet_length(p_rows_ndjson) > 32 * 1024 * 1024
      OR p_raw_bytes <> octet_length(p_rows_ndjson)
      OR p_compressed_bytes <= 0
-     OR p_raw_sha256 !~ '^[0-9a-f]{64}
+     OR p_raw_sha256 !~ '^[0-9a-f]{64}$'
+     OR p_compressed_sha256 !~ '^[0-9a-f]{64}$' THEN
+    RAISE EXCEPTION 'ARCHIVE_MANIFEST_INVALID_FILE_METRICS';
+  END IF;
 
   v_validation := private.luna_validate_monthly_factor_archive_ndjson_v2(
     p_dataset_id, p_month_end, p_rows_ndjson
