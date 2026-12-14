@@ -1,3 +1,4 @@
+/// <reference lib="deno.ns" />
 import { createClient } from "npm:@supabase/supabase-js@2";
 
 function assert(condition: unknown, message: string): asserts condition {
@@ -8,16 +9,18 @@ function toHex(bytes: Uint8Array): string {
   return Array.from(bytes, (value) => value.toString(16).padStart(2, "0")).join("");
 }
 
-async function sha256(bytes: Uint8Array): Promise<string> {
+function toArrayBuffer(bytes: Uint8Array): ArrayBuffer {
   const owned = new ArrayBuffer(bytes.byteLength);
   new Uint8Array(owned).set(bytes);
-  return toHex(new Uint8Array(await crypto.subtle.digest("SHA-256", owned)));
+  return owned;
+}
+
+async function sha256(bytes: Uint8Array): Promise<string> {
+  return toHex(new Uint8Array(await crypto.subtle.digest("SHA-256", toArrayBuffer(bytes))));
 }
 
 async function gzip(bytes: Uint8Array): Promise<Uint8Array> {
-  const owned = new ArrayBuffer(bytes.byteLength);
-  new Uint8Array(owned).set(bytes);
-  const stream = new Blob([owned]).stream().pipeThrough(new CompressionStream("gzip"));
+  const stream = new Blob([toArrayBuffer(bytes)]).stream().pipeThrough(new CompressionStream("gzip"));
   return new Uint8Array(await new Response(stream).arrayBuffer());
 }
 
@@ -69,14 +72,14 @@ Deno.test("private Storage upload/readback, no-overwrite, and anonymous denial",
 
     const upload = await admin.storage.from(bucket).upload(
       objectPath,
-      new Blob([compressed], { type: "application/gzip" }),
+      new Blob([toArrayBuffer(compressed)], { type: "application/gzip" }),
       { upsert: false, contentType: "application/gzip", cacheControl: "0" },
     );
     assert(upload.error === null, `STORAGE_UPLOAD_FAILED: ${upload.error?.message ?? "unknown"}`);
 
     const duplicateUpload = await admin.storage.from(bucket).upload(
       objectPath,
-      new Blob([compressed], { type: "application/gzip" }),
+      new Blob([toArrayBuffer(compressed)], { type: "application/gzip" }),
       { upsert: false, contentType: "application/gzip", cacheControl: "0" },
     );
     assert(duplicateUpload.error !== null, "UPSERT_FALSE_MUST_REJECT_EXISTING_OBJECT");
@@ -94,9 +97,10 @@ Deno.test("private Storage upload/readback, no-overwrite, and anonymous denial",
     );
   } finally {
     if (bucketCreated) {
-      await admin.storage.from(bucket).remove([objectPath]);
-      const removed = await admin.storage.deleteBucket(bucket);
-      assert(removed.error === null, `CI_BUCKET_CLEANUP_FAILED: ${removed.error?.message ?? "unknown"}`);
+      const removedObject = await admin.storage.from(bucket).remove([objectPath]);
+      assert(removedObject.error === null, `CI_OBJECT_CLEANUP_FAILED: ${removedObject.error?.message ?? "unknown"}`);
+      const removedBucket = await admin.storage.deleteBucket(bucket);
+      assert(removedBucket.error === null, `CI_BUCKET_CLEANUP_FAILED: ${removedBucket.error?.message ?? "unknown"}`);
     }
   }
 });
