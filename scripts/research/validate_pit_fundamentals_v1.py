@@ -12,7 +12,7 @@ NUMERIC = [
     "current_ratio","turnover"
 ]
 ALLOWED = {"symbol","available_at","as_of_date","fiscal_year","quarter","statement_type",
-           "adjustment_status","source","source_record_id",*NUMERIC}
+           "adjustment_status","source","source_record_id","source_endpoint",*NUMERIC}
 
 def main():
     ap=argparse.ArgumentParser()
