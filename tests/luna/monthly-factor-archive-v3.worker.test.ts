@@ -148,6 +148,39 @@ Deno.test("Archive v3 Edge Function: archive, private Storage, semantic verify, 
     assert(Number(cleared.data?.deleted_factor_rows) === 1, "SYNTHETIC_FACTOR_ROW_NOT_CLEARED");
     assert(Number(cleared.data?.deleted_rank_rows) === 1, "SYNTHETIC_RANK_ROW_NOT_CLEARED");
 
+    // Mirror the production storage-governor trigger: restore must fail atomically
+    // while the research-write threshold is closed.
+    const closeGovernor = await admin.rpc("luna_test_set_storage_research_stop_threshold_v1", {
+      p_threshold_bytes: 1,
+    });
+    assert(closeGovernor.error === null, "STORAGE_GOVERNOR_CLOSE_FAILED");
+
+    const blockedRestore = await invokeWorker({
+      action: "restore_month",
+      month_end: monthEnd,
+      confirm_restore: true,
+    });
+    const blockedRestoreBody = await readJson(blockedRestore);
+    assert(blockedRestore.status === 500, "RESTORE_MUST_BE_BLOCKED_WHEN_GOVERNOR_IS_CLOSED");
+    assert(
+      String(blockedRestoreBody.error ?? "").includes("LUNA_STORAGE_GOVERNOR_BLOCKED_RESEARCH_WRITE"),
+      "STORAGE_GOVERNOR_BLOCK_ERROR_MISMATCH",
+    );
+    assert(blockedRestoreBody.live_database_changed === false, "BLOCKED_RESTORE_MUST_REPORT_NO_DATABASE_CHANGE");
+
+    const afterBlockedRestore = await admin.rpc("luna_get_monthly_factor_archive_signature_v1", {
+      p_dataset_id: datasetId,
+      p_month_end: monthEnd,
+    });
+    assert(afterBlockedRestore.error === null, "POST_BLOCK_SIGNATURE_READ_FAILED");
+    assert(Number(afterBlockedRestore.data?.factor_row_count) === 0, "BLOCKED_RESTORE_LEFT_FACTOR_ROWS");
+    assert(Number(afterBlockedRestore.data?.rank_row_count) === 0, "BLOCKED_RESTORE_LEFT_RANK_ROWS");
+
+    const openGovernor = await admin.rpc("luna_test_set_storage_research_stop_threshold_v1", {
+      p_threshold_bytes: "9007199254740991",
+    });
+    assert(openGovernor.error === null, "STORAGE_GOVERNOR_OPEN_FAILED");
+
     const restoredResponse = await invokeWorker({
       action: "restore_month",
       month_end: monthEnd,
