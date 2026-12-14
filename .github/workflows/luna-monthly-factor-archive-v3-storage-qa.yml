@@ -1,0 +1,57 @@
+name: LUNA monthly-factor archive v3 Storage API QA
+
+on:
+  pull_request:
+    branches:
+      - master
+    paths:
+      - "supabase/functions/luna-monthly-factor-archive-v3/**"
+      - "supabase/migrations/*_luna_monthly_factor_archive_ndjson_v2.sql"
+      - "tests/luna/monthly-factor-archive-v3.storage.test.ts"
+      - ".github/workflows/luna-monthly-factor-archive-v3-storage-qa.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  private-storage-api-integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+
+      - uses: supabase/setup-cli@v3.2.0
+        with:
+          version: 3.2.0
+
+      - name: Initialize isolated local Supabase project
+        run: |
+          mkdir -p /tmp/luna-storage-qa
+          cd /tmp/luna-storage-qa
+          supabase init
+
+      - name: Start local Postgres and Storage API only
+        working-directory: /tmp/luna-storage-qa
+        run: |
+          supabase start -x gotrue,realtime,imgproxy,mailpit,postgrest,postgres-meta,studio,edge-runtime,logflare,vector,supavisor
+
+      - name: Export isolated local Supabase credentials
+        working-directory: /tmp/luna-storage-qa
+        run: |
+          supabase status --env \
+            --override-name API_URL=SUPABASE_URL \
+            --override-name SERVICE_ROLE_KEY=SUPABASE_SERVICE_ROLE_KEY \
+            --override-name ANON_KEY=SUPABASE_ANON_KEY >> "$GITHUB_ENV"
+
+      - name: Test private bucket, upload, no-overwrite, readback SHA-256, and anonymous denial
+        run: |
+          deno test --allow-env --allow-net tests/luna/monthly-factor-archive-v3.storage.test.ts
+
+      - name: Stop isolated Supabase stack
+        if: always()
+        working-directory: /tmp/luna-storage-qa
+        run: supabase stop --no-backup || true
