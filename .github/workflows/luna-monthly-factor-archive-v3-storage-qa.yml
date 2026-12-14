@@ -34,9 +34,10 @@ jobs:
           cd /tmp/luna-storage-qa
           supabase init
 
-      - name: Start isolated local Supabase stack
+      - name: Start isolated local Supabase Storage stack
         working-directory: /tmp/luna-storage-qa
-        run: supabase start
+        run: |
+          supabase start -x realtime,imgproxy,mailpit,postgres-meta,studio,edge-runtime,logflare,vector,supavisor
 
       - name: Export isolated local Supabase credentials
         working-directory: /tmp/luna-storage-qa
