@@ -54,8 +54,8 @@ jobs:
             printf 'SUPABASE_ANON_KEY=%s\n' "$ANON_KEY"
           } >> "$GITHUB_ENV"
 
-      - name: Install npm dependencies for Deno node compatibility
-        run: deno install --node-modules-dir=auto
+      - name: Install npm dependencies required by the Storage test
+        run: deno install --node-modules-dir=auto --entrypoint tests/luna/monthly-factor-archive-v3.storage.test.ts
 
       - name: Test private bucket, upload, no-overwrite, readback SHA-256, and anonymous denial
         run: |
