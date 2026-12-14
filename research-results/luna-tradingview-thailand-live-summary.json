@@ -2,9 +2,9 @@
   "status": "COMPLETED",
   "endpoint": "https://scanner.tradingview.com/thailand/scan",
   "rows_by_interval": {
-    "1D": 884,
-    "1M": 884,
-    "1W": 884
+    "1D": 882,
+    "1M": 882,
+    "1W": 882
   },
   "intervals": [
     "1D",
