@@ -97,3 +97,79 @@ INSERT INTO private.luna_research_factor_ranks_v2 (
   '2026-12-14 00:05:00+00',
   0.023456789012345678901234567890123456789
 );
+
+-- Mirror the production statement-level Storage Governor guard in local CI.
+CREATE TABLE IF NOT EXISTS private.luna_storage_policy_v1 (
+  policy_key text PRIMARY KEY,
+  research_stop_threshold_bytes bigint NOT NULL
+);
+
+INSERT INTO private.luna_storage_policy_v1 (policy_key, research_stop_threshold_bytes)
+VALUES ('active', 9223372036854775807)
+ON CONFLICT (policy_key)
+DO UPDATE SET research_stop_threshold_bytes = EXCLUDED.research_stop_threshold_bytes;
+
+CREATE OR REPLACE FUNCTION private.luna_guard_research_bulk_write_v1()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path TO 'pg_catalog', 'private'
+AS $function$
+DECLARE
+  v_bytes bigint := pg_database_size(current_database());
+  v_stop bigint;
+BEGIN
+  SELECT research_stop_threshold_bytes
+  INTO v_stop
+  FROM private.luna_storage_policy_v1
+  WHERE policy_key = 'active';
+
+  IF v_stop IS NULL THEN
+    RAISE EXCEPTION USING errcode = 'P0001', message = 'LUNA_STORAGE_POLICY_MISSING';
+  END IF;
+
+  IF v_bytes >= v_stop THEN
+    RAISE EXCEPTION USING
+      errcode = 'P0001',
+      message = 'LUNA_STORAGE_GOVERNOR_BLOCKED_RESEARCH_WRITE',
+      detail = format(
+        'table=%I.%I; current_bytes=%s; research_stop_bytes=%s',
+        TG_TABLE_SCHEMA, TG_TABLE_NAME, v_bytes, v_stop
+      );
+  END IF;
+
+  RETURN NULL;
+END;
+$function$;
+
+DROP TRIGGER IF EXISTS luna_storage_guard_monthly_factors_v1
+  ON private.luna_research_monthly_price_factors_v2;
+CREATE TRIGGER luna_storage_guard_monthly_factors_v1
+BEFORE INSERT OR UPDATE ON private.luna_research_monthly_price_factors_v2
+FOR EACH STATEMENT EXECUTE FUNCTION private.luna_guard_research_bulk_write_v1();
+
+DROP TRIGGER IF EXISTS luna_storage_guard_factor_ranks_v1
+  ON private.luna_research_factor_ranks_v2;
+CREATE TRIGGER luna_storage_guard_factor_ranks_v1
+BEFORE INSERT OR UPDATE ON private.luna_research_factor_ranks_v2
+FOR EACH STATEMENT EXECUTE FUNCTION private.luna_guard_research_bulk_write_v1();
+
+CREATE OR REPLACE FUNCTION public.luna_test_set_storage_research_stop_threshold_v1(
+  p_threshold_bytes bigint
+)
+RETURNS void
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path TO 'pg_catalog', 'private'
+AS $function$
+BEGIN
+  UPDATE private.luna_storage_policy_v1
+  SET research_stop_threshold_bytes = p_threshold_bytes
+  WHERE policy_key = 'active';
+END;
+$function$;
+
+REVOKE ALL ON FUNCTION public.luna_test_set_storage_research_stop_threshold_v1(bigint)
+  FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.luna_test_set_storage_research_stop_threshold_v1(bigint)
+  TO service_role;
