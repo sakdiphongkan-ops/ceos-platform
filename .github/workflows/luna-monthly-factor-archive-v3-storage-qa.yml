@@ -42,10 +42,18 @@ jobs:
       - name: Export isolated local Supabase credentials
         working-directory: /tmp/luna-storage-qa
         run: |
-          supabase status --env \
-            --override-name API_URL=SUPABASE_URL \
-            --override-name SERVICE_ROLE_KEY=SUPABASE_SERVICE_ROLE_KEY \
-            --override-name ANON_KEY=SUPABASE_ANON_KEY >> "$GITHUB_ENV"
+          supabase status -o env > /tmp/luna-storage-qa/status.env
+          set -a
+          . /tmp/luna-storage-qa/status.env
+          set +a
+          test -n "${API_URL:-}"
+          test -n "${SERVICE_ROLE_KEY:-}"
+          test -n "${ANON_KEY:-}"
+          {
+            printf 'SUPABASE_URL=%s\n' "$API_URL"
+            printf 'SUPABASE_SERVICE_ROLE_KEY=%s\n' "$SERVICE_ROLE_KEY"
+            printf 'SUPABASE_ANON_KEY=%s\n' "$ANON_KEY"
+          } >> "$GITHUB_ENV"
 
       - name: Test private bucket, upload, no-overwrite, readback SHA-256, and anonymous denial
         run: |
