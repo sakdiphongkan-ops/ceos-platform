@@ -80,13 +80,18 @@ Deno.test("Archive v3 Edge Function: archive, private Storage, semantic verify, 
     assert(unauthorized.status === 401, "MISSING_SCHEDULER_TOKEN_MUST_RETURN_401");
     assert(unauthorizedBody.error === "UNAUTHORIZED_SCHEDULER", "SCHEDULER_AUTH_ERROR_MISMATCH");
 
-    const listed = await invokeWorker({ action: "list_months" });
-    const listedBody = await readJson(listed);
-    assert(listed.status === 200 && listedBody.ok === true, "LIST_MONTHS_FAILED");
-    const months = Array.isArray(listedBody.months) ? listedBody.months : [];
+    const listedBeforeArchive = await invokeWorker({ action: "list_months" });
+    const listedBeforeArchiveBody = await readJson(listedBeforeArchive);
     assert(
-      months.some((item) => (item as Record<string, unknown>).month_end === monthEnd),
-      "SYNTHETIC_MONTH_NOT_VISIBLE_TO_WORKER",
+      listedBeforeArchive.status === 200 && listedBeforeArchiveBody.ok === true,
+      "LIST_MONTHS_BEFORE_ARCHIVE_FAILED",
+    );
+    const monthsBeforeArchive = Array.isArray(listedBeforeArchiveBody.months)
+      ? listedBeforeArchiveBody.months
+      : [];
+    assert(
+      !monthsBeforeArchive.some((item) => (item as Record<string, unknown>).month_end === monthEnd),
+      "UNARCHIVED_MONTH_SHOULD_NOT_APPEAR_IN_MANIFEST_LIST",
     );
 
     const archivedResponse = await invokeWorker({ action: "archive_month", month_end: monthEnd });
@@ -101,6 +106,20 @@ Deno.test("Archive v3 Edge Function: archive, private Storage, semantic verify, 
     assert(Number(archiveResult.factor_rows) === 1, "ARCHIVE_FACTOR_ROW_COUNT_MISMATCH");
     assert(Number(archiveResult.rank_rows) === 1, "ARCHIVE_RANK_ROW_COUNT_MISMATCH");
     assert(archiveResult.object_path === objectPath, "ARCHIVE_OBJECT_PATH_MISMATCH");
+
+    const listedAfterArchive = await invokeWorker({ action: "list_months" });
+    const listedAfterArchiveBody = await readJson(listedAfterArchive);
+    assert(
+      listedAfterArchive.status === 200 && listedAfterArchiveBody.ok === true,
+      "LIST_MONTHS_AFTER_ARCHIVE_FAILED",
+    );
+    const monthsAfterArchive = Array.isArray(listedAfterArchiveBody.months)
+      ? listedAfterArchiveBody.months
+      : [];
+    assert(
+      monthsAfterArchive.some((item) => (item as Record<string, unknown>).month_end === monthEnd),
+      "VERIFIED_ARCHIVED_MONTH_NOT_VISIBLE_TO_WORKER",
+    );
 
     const bucketInfo = await admin.storage.getBucket(bucket);
     assert(bucketInfo.error === null, "ARCHIVE_BUCKET_NOT_CREATED");
