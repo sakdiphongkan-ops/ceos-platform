@@ -40,7 +40,8 @@
     "current_ratio": {"type":["number","null"]},
     "turnover": {"type":["number","null"]},
     "source": {"type":["string","null"]},
-    "source_record_id": {"type":["string","null"]}
+    "source_record_id": {"type":["string","null"]},
+    "source_endpoint": {"type":["string","null"]}
   },
   "additionalProperties": false
 }

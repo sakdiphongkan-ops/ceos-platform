@@ -4,9 +4,14 @@ on:
   push:
     branches:
       - research/financial-profile-v1-20261208
+      - fix/luna-pit-normalizer-contract-20261214
     paths:
       - scripts/research/luna_financial_profile_factor_v1.py
       - scripts/research/test_luna_financial_profile_factor_v1.py
+      - scripts/research/normalize_set_pit_fundamentals_v1.py
+      - scripts/research/validate_pit_fundamentals_v1.py
+      - data/contracts/luna_pit_fundamentals_v1.schema.json
+      - scripts/research/test_luna_pit_normalizer_contract_v1.py
       - .github/workflows/luna-financial-profile-factor-v1.yml
 
 jobs:
@@ -21,7 +26,10 @@ jobs:
       - name: Install test dependency
         run: python -m pip install pandas
       - name: Syntax check
-        run: python -m py_compile scripts/research/luna_financial_profile_factor_v1.py scripts/research/test_luna_financial_profile_factor_v1.py
+        run: python -m py_compile scripts/research/luna_financial_profile_factor_v1.py scripts/research/test_luna_financial_profile_factor_v1.py scripts/research/normalize_set_pit_fundamentals_v1.py scripts/research/validate_pit_fundamentals_v1.py scripts/research/test_luna_pit_normalizer_contract_v1.py
       - name: Run factor unit tests
         working-directory: scripts/research
         run: python -m unittest test_luna_financial_profile_factor_v1.py -v
+      - name: Run PIT normalizer contract regression
+        working-directory: scripts/research
+        run: python -m unittest test_luna_pit_normalizer_contract_v1.py -v
