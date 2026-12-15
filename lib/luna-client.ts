@@ -4,6 +4,8 @@ import {
   LUNA_PUBLIC_MARKET_STREAM,
   LUNA_STRATEGY,
 } from "./luna-runtime";
+import { createClient as createSupabaseBrowserClient } from "./supabase/client";
+import { SUPABASE_PUBLISHABLE_KEY } from "./supabase/public-config";
 
 export type RuntimeStatus = {
   ok?: boolean;
@@ -216,6 +218,21 @@ export class LunaApiError extends Error {
 const DEFAULT_TIMEOUT_MS = 4_500;
 const RESEARCH_TIMEOUT_MS = 25_000;
 
+async function getLunaApiHeaders(): Promise<Record<string, string>> {
+  const supabase = createSupabaseBrowserClient();
+  const { data, error } = await supabase.auth.getSession();
+  const accessToken = data.session?.access_token;
+
+  if (error || !accessToken) {
+    throw new LunaApiError("AUTHENTICATION_REQUIRED", 401);
+  }
+
+  return {
+    apikey: SUPABASE_PUBLISHABLE_KEY,
+    Authorization: `Bearer ${accessToken}`,
+  };
+}
+
 export async function fetchJson<T>(
   input: RequestInfo | URL,
   init: RequestInit = {},
@@ -232,10 +249,12 @@ export async function fetchJson<T>(
     });
 
     if (!response.ok) {
-      throw new LunaApiError(
-        `HTTP ${response.status} from ${typeof input === "string" ? input : "LUNA API"}`,
-        response.status,
-      );
+      const message = response.status === 401
+        ? "AUTHENTICATION_REQUIRED"
+        : response.status === 403
+          ? "LUNA_ACCOUNT_NOT_AUTHORIZED"
+          : `HTTP ${response.status} from ${typeof input === "string" ? input : "LUNA API"}`;
+      throw new LunaApiError(message, response.status);
     }
 
     return (await response.json()) as T;
@@ -267,6 +286,7 @@ export function buildLunaApiUrl(
 }
 
 export async function fetchPortfolioState(asOf: string) {
+  const headers = await getLunaApiHeaders();
   const [feed, runtime] = await Promise.all([
     fetchJson<LunaFeed>(
       buildLunaApiUrl("feed", {
@@ -274,12 +294,14 @@ export async function fetchPortfolioState(asOf: string) {
         strategy: LUNA_STRATEGY,
         as_of: asOf,
       }),
+      { headers },
     ),
     fetchJson<RuntimeStatus>(
       buildLunaApiUrl("runtime_status", {
         strategy: LUNA_STRATEGY,
         as_of: asOf,
       }),
+      { headers },
     ).catch((error) => ({
       ok: false,
       error: { message: error instanceof Error ? error.message : "Runtime API unavailable" },
@@ -358,8 +380,10 @@ export async function fetchShadowStatus(asOf: string): Promise<ShadowStatus> {
 
   // v1.5 has an independent 15m OBSERVE readiness contract. Do not use the
   // legacy monthly latest_control self-test to infer observer readiness or order authority.
+  const headers = await getLunaApiHeaders();
   const raw = await fetchJson<ShadowApiPayload>(
     buildLunaApiUrl("shadow_status", { strategy: LUNA_STRATEGY, as_of: asOf }),
+    { headers },
   );
 
   if (raw.ok !== true) {
@@ -448,8 +472,10 @@ export async function fetchShadowStatus(asOf: string): Promise<ShadowStatus> {
 }
 
 export async function fetchControlRoom(strategy = LUNA_STRATEGY): Promise<ControlRoomState> {
+  const headers = await getLunaApiHeaders();
   return fetchJson<ControlRoomState>(
     buildLunaApiUrl("latest_control", { strategy }),
+    { headers },
   );
 }
 
