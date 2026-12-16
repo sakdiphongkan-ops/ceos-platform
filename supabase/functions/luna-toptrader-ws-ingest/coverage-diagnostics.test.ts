@@ -105,3 +105,36 @@ Deno.test("missing book sides and nonpositive depth are classified", () => {
   assertEquals(result.bidDiffAbs, null);
   assertEquals(result.askDiffAbs, 0);
 });
+
+Deno.test("chunk summary labels priority sampling without changing market-data fields", () => {
+  const summary = summarizeWsChunk({
+    chunkIndex: 1,
+    priority_chunk: true,
+    requestedSymbols: ["PTT", "KBANK"],
+    subscriptionMode: "both",
+    opened: true,
+    explicitSubscribeSent: true,
+    frameMessages: 4,
+    tickSymbols: 2,
+    bookSymbols: 2,
+    metrics: emptyWsChunkMetrics(),
+    errors: [],
+  });
+  assertEquals(summary.priority_chunk, true);
+  assertEquals(summary.i, 1);
+  assertEquals(summary.n, 2);
+
+  const regularSummary = summarizeWsChunk({
+    chunkIndex: 2,
+    requestedSymbols: ["AOT"],
+    subscriptionMode: "both",
+    opened: true,
+    explicitSubscribeSent: true,
+    frameMessages: 2,
+    tickSymbols: 1,
+    bookSymbols: 1,
+    metrics: emptyWsChunkMetrics(),
+    errors: [],
+  });
+  assertEquals(regularSummary.priority_chunk, false);
+});

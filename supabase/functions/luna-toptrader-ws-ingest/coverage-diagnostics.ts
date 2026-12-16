@@ -43,6 +43,7 @@ export function emptyWsChunkMetrics(): WsChunkMetrics {
 
 export function summarizeWsChunk(input: {
   chunkIndex: number;
+  priority_chunk?: boolean;
   requestedSymbols: string[];
   subscriptionMode: SubscriptionMode;
   opened: boolean;
@@ -56,6 +57,7 @@ export function summarizeWsChunk(input: {
   // Keep summaries compact enough for the bounded HTTP diagnostic history.
   return {
     i: input.chunkIndex,
+    priority_chunk: input.priority_chunk ?? false,
     n: input.requestedSymbols.length,
     symbols: [
       input.requestedSymbols[0] ?? null,
