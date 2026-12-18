@@ -2,6 +2,13 @@
 
 A modern platform built with Next.js, Tailwind CSS, shadcn/ui, and Supabase.
 
+## LUNA — project control center
+
+For the single source of truth covering current scope, architecture, production status, blockers, component links, safety rules and acceptance criteria, start at [LUNA Project Control Center](docs/luna/PROJECT_CONTROL_CENTER.md).
+
+- Main dashboard: [LUNA Mission Control](https://luna-set-intraday-pilot-lw8ffz.v2.appdeploy.ai/)
+- Research workspace: [LUNA Lab](https://luna-lab-fj5of4.v2.appdeploy.ai/)
+
 ## Tech Stack
 
 - **Frontend**: Next.js 14+ with TypeScript
