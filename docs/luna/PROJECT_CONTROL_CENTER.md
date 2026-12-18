@@ -1,5 +1,96 @@
 # LUNA — Single Project Control Center
 
+# Verified production update — 18 December 2026 (Bangkok)
+
+> This dated audit supersedes the 8 December operational snapshot below wherever the two differ. The 8 December section remains historical evidence; do not read it as the current system state. Latest database observations in this update were read at approximately 23:35–23:38 ICT on 18 December 2026.
+
+## Executive state
+
+**Release state: OBSERVE / BLOCKED FOR PAPER ORDERS.** The LUNA project is not ready for automated paper trading. All three paper runtimes remain `PAUSED` and `paper_only=true`; the v1.5 paper-cycle cron (job 36) remains inactive. No live broker execution is enabled. A successful cron invocation, an open session, an observation quote, or a research candidate does not constitute a verified feed, order, fill, or P&L.
+
+## Latest evidence
+
+| Area | Verified state on 18 Dec | Interpretation |
+|---|---|---|
+| TopTrader REST cache | 927 symbols; all `TOPTRADER_PUBLIC_REST`, `OBSERVATION_ONLY`, `execution_eligible=false`; 0 rows received in the prior 15 or 60 minutes at 23:35 ICT | Useful for observation only; not an execution book |
+| Shadow 15m bars | Latest completed bar: 11 Dec 16:30 ICT; 409 symbols; no completed bars in the last 24 hours | Shadow history is stale by seven calendar days |
+| Latest v1.5 engine snapshot | 11 Dec 16:30 ICT: 409 verified bars, 258 symbols with 50-bar history, 22 BUY and 66 SELL candidates | Historical observer evidence only; not current signals or orders |
+| Shadow decisions | No decisions newer than the 11 Dec snapshot | Current candidates are unavailable |
+| WebSocket probe | 18 Dec 23:27 ICT, diagnostic-only: connected and sent subscription; 1 non-symbol frame, 0 Tick frames, 0 Book frames, 0 parse errors; no DB writes or orders | After-hours probe cannot validate an in-session market feed; repeat during market hours |
+| M1 volume ingest | Latest ingest run 2 Dec 14:06 ICT: PARTIAL, 17/20 symbols, 2,707 bars upserted, 3 TopTrader HTTP 502 errors; latest run table has no newer rows | M1 ingestion is stalled at the source/worker level despite cron job 32 remaining active |
+| Daily research prices | Research writes remain disabled by Storage Guardian | Job 27 may report SQL invocation success while doing no actual ingest; do not treat it as a completed refresh |
+| Paper v1.5 | THB 30,000 virtual cash, no positions, two cancelled historical orders, zero fills; runtime paused | No v1.5 execution evidence |
+| Legacy v1.4 | 42 and 35 historical positions remain isolated by experiment; quantities reconcile to the latest ledger `position_qty_after`; no mismatch | Preserve legacy history; do not reset or merge into v1.5 |
+| Daily P&L | Recent daily summaries show `NO_TRADES` and zero fills | No recent realized trading activity |
+| Storage | Latest guardian checkpoint 475,581,587 bytes / 453.55 MiB, about 3.55 MiB above the 450 MiB research stop; research writes paused; no delete performed; Raw Prices and core paper tables untouched | Maintain the write guard; do not perform speculative pruning or table rewrites |
+| Chart annotations | `luna_chart_annotation_sets` contains 0 rows | Drawing tools are not yet adopted in the live UI |
+
+## Production changes completed on 18 December
+
+1. **REST Priority Polling fix deployed.** Supabase Edge Function `luna-toptrader-market-ingest` is now v23, deployed from merged PR #81 commit `c132f77ded2d610cbec0e8f979b6d6db48694b513`. The faulty priority-minute skip was removed. The full-sweep minute guard is retained. REST observations remain explicitly ineligible for execution, and the existing 30-second Book freshness check remains unchanged. The fix is source-verified and deployed; a successful in-market end-to-end coverage test is still pending because this audit took place after market hours.
+2. **Intraday session fast path applied.** The session-opening function now reads an existing OPEN session before taking an advisory lock, and still locks/rechecks before creating or reopening a session. The partial unique index and service-role-only execute permissions remain. Production migration history records this as `luna_intraday_session_open_fast_path` (version `20261218162556`).
+3. **Authoritative v1.5 quality gate merged.** PR #67 merged as `a8a0ddd413b660700df3b9ada5d03a0e88a203c4`; four CI workflows passed before merge. This does not grant paper order permission.
+4. **Single project Control Center merged.** PR #65 merged as `06beb72c592f8ff3709c993f997df0be0938dfcd`.
+5. **Stale metadata corrected.** The v1.5 Registry evidence now reports `orders_allowed=false`, matching the binding configuration. Registry research eligibility and the paper pilot label were preserved; the actual binding still has `orders_allowed=false` and `paper_orders_allowed=false`.
+6. **Superseded PRs closed with audit comments.** PR #71 was closed because its v1.5 migration chain is already represented in current master/production and two older branch variants are inferior to current master. PR #72 was closed because current master matches deployed M1 archive Edge Function v6 and contains its archive migrations/guards. Neither PR was force-merged.
+
+## Paper authority and portfolio invariants
+
+- All three runtime records remain `PAUSED` and `paper_only=true`.
+- Job 36 (`luna-paper-v15-pilot-cycle`) remains inactive.
+- The v1.5 strategy binding remains `enabled=true` as a binding record, but `orders_allowed=false`, `paper_orders_allowed=false`, and `live_execution_allowed=false`.
+- Global controls remain `execution_mode='paper'`, `armed=false`, `kill_switch=false`.
+- The paper cycle function requires an explicitly RUNNING paper runtime, the Registry permission, binding permissions, and safe global controls before it can proceed. The runtime state and binding permissions currently block it.
+- The v1.5 Registry remains in `RESEARCH`; latest research evidence remains `NOT_APPROVED`. No promotion or profitability claim is permitted.
+- The v1.4 position quantities reconcile with the latest per-symbol ledger state. A previously suspected cash mismatch was a query-order artifact: multiple fills shared timestamps; the correct fill row's `cash_after` matched runtime cash. No balance repair is required.
+- Never modify Raw Prices, historical Orders/Fills/Ledger/Positions, or Portfolio balances to make the dashboard look current.
+
+## Archive and data retention
+
+- M1 archive: 4 v1 manifests and 7 v2 manifests are VERIFIED (v2: 90,167 rows). The source M1 bars table is empty after the prior archive operation. The public legacy v1 prune RPC is fail-closed; v2 pruning requires fresh storage-object readback receipts and exact source row/hash equality. Do not restore/prune until a specific business need and backup check exist.
+- Monthly factor archive v1: 56 VERIFIED manifests covering October 2021–May 2026, approximately 48,031 factor rows and 47,984 rank rows. January source hash mismatch remains unresolved even though row counts match. Current monthly source rows (January–October 2026) remain present. Do not prune them.
+- PR #82 remains draft for a PostgreSQL-native NDJSON v3 archive verification path; production object readback and January reconciliation are still required.
+- Storage Guardian remains `RESEARCH_PAUSED`. Research writes stay disabled until headroom is safely below threshold and a verified retention/backup plan is approved. No `VACUUM FULL`, bulk indicator tournament, research prune, or quota override.
+
+## Security review
+
+- Supabase still reports 35 anonymous-access-policy warnings and one warning for disabled leaked-password protection.
+- Sampled `anon` and `authenticated` access paths to internal data were checked: private tables do not grant client SELECT; key session, quality-gate, scheduler, paper-cycle, and verified-ingest RPCs are not executable by `anon` or `authenticated`; service-role-only grants remain. The Cron schema is not exposed to client roles through schema USAGE.
+- The warning count is not proof of exposure, but this review covered representative paths, not all 35 resources. Do not blanket-delete RLS policies. Leaked-password protection remains a manual Auth configuration item and was not changed in this audit.
+
+## Remaining open work
+
+| Priority | Workstream | Next required evidence |
+|---|---|---|
+| P0 | Verified TopTrader live Book | During an open SET session, capture raw Tick/Book frame timestamps and compare to provider UTC event-time contract. Do not substitute REST `generatedAt` for Book event `datetime`. Do not relax freshness or future-time rejection. |
+| P0 | 15m observer recovery | After verified Book ingestion returns, prove fresh 15m bars, at least 50 verified bars per symbol, a current Quality Gate snapshot, and no stale/no-action regression. |
+| P1 | M1 volume | Diagnose why the latest persisted ingest run is 2 Dec and why 3/20 requests returned HTTP 502; reconcile active Cron with actual worker progress before changing schedule. |
+| P1 | Research Storage | Keep research writes paused; repair headroom only through verified backup/retention work. |
+| P1 | Financial Profile / PIT | PR #83 remains draft; synthetic one-row normalizer test is not production PIT evidence. Require multi-company fixtures, source lineage, point-in-time date assertions, and controlled production import. |
+| P1 | Chart drawing tools | PR #79 remains draft; validate chart rendering and annotation persistence in the actual UI before merge/deploy. The annotation table currently has no user drawings. |
+| P1 | WebSocket coverage | PR #80 remains draft; repeat the coverage A/B test during an open session, not after hours. |
+| P1 | Monthly archive v3 | PR #82 remains draft; resolve January checksum mismatch and test production object readback before any prune. |
+| P2 | Auth leaked-password protection | Enable through Supabase Auth security configuration after owner review; no compatible in-chat setting write was available in this audit. |
+
+## Current PR register (18 December)
+
+| PR | State | Current interpretation |
+|---|---|---|
+| #81 | Merged | REST Priority Polling fix; deployed as Edge v23 |
+| #67 | Merged | Authoritative v1.5 Quality Gate |
+| #65 | Merged | Canonical Control Center |
+| #71 | Closed | Superseded by current master/production migrations |
+| #72 | Closed | Superseded by current master/deployed M1 archive v6 |
+| #79 | Draft / open | Chart drawing tools; UI validation outstanding |
+| #80 | Draft / open | WebSocket coverage audit; live-session A/B test outstanding |
+| #82 | Draft / open | Monthly factor archive v3; January integrity mismatch outstanding |
+| #83 | Draft / open | SET PIT normalization; synthetic test only |
+
+**Release decision:** keep LUNA in OBSERVE. Keep all paper runtimes PAUSED, job 36 inactive, binding order permissions false, and live execution locked until the P0 verified-feed and observer evidence is complete and separately reviewed.
+
+---
+
+
 **As-of:** 2026-12-08 — latest production audit (Asia/Bangkok)  
 **Project:** LUNA SET/mai 15-minute automated paper-trading system  
 **Canonical strategy under test:** `luna-th1h-v1.5.0-qualitygate-research`  
