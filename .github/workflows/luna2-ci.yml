@@ -39,9 +39,10 @@ jobs:
         run: npm run test:architecture
 
   browser-compatibility:
-    runs-on: ubuntu-latest
+    # Pin the supported LTS image; WebKit system packages can take longer on fresh runners.
+    runs-on: ubuntu-24.04
     needs: build-and-typecheck
-    timeout-minutes: 15
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
 
