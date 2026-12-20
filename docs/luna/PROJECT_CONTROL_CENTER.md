@@ -22,7 +22,11 @@ The online Source Tables for monthly factor/rank data contain January–May 2026
 - **PR #85** fixes the browser CI defects: scrollable Gate Lists now have named keyboard-focusable regions, and Mobile Safari workspace navigation uses deterministic scrolling offset by the sticky header. Full CI is pending; do not merge before every required check passes.
 - **PR #84** updates this Control Center. Its earlier LUNA 2.0 browser test failed on the same two defects addressed by PR #85. Keep it open and re-check its CI after #85 is merged.
 - PR #79 remains draft and has an LUNA 2.0 browser compatibility failure on its current head; wait for the accessibility/navigation fix and a clean rerun before considering it.
-- PR #80, #82 and #83 remain draft. #83's synthetic one-row PIT contract test passes, but it is not production PIT validation. #82's local archive v3 worker QA passes, but it has not proven Production object readback for the existing five-month v1 discrepancy.
+- PR #80, #82 and #83 remain draft. #83's synthetic one-row PIT contract test passes, but it is not production PIT validation. #82's local archive v3 worker QA passes, but it has not proven Production object readback for the January 2026 v1 source-hash exception.
+
+## Additional Security Advisor verification — 21 December
+
+A full SQL-side review of the currently flagged RLS policies returned 44 policy rows across `cron`, `private` and `public`. Effective privilege checks found zero affected tables with anonymous SELECT, INSERT, UPDATE or DELETE; zero affected tables with authenticated SELECT; and no `USAGE` on the Cron schema for `anon` or `authenticated`. Three public-read policies exist on research snapshot/ranked views and the research-price table, but the corresponding roles have no table SELECT grant in the current database privilege state, so those policies alone do not expose the rows through the Data API. Keep the existing fail-closed policies. The separate Supabase Auth warning for leaked-password protection disabled remains unresolved and requires Auth configuration review.
 
 **Release decision remains OBSERVE / BLOCKED FOR PAPER ORDERS.** No runtime, execution permission, Research Storage Guard or archive deletion control has been opened.
 
