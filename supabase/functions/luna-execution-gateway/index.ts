@@ -27,7 +27,13 @@ async function authorized(req: Request) {
     .eq("enabled", true)
     .eq("credential_scope", "execution")
     .limit(1);
-  return !error && !!data?.length;
+  if (error || !data?.length) return false;
+  const rate = await supabase.rpc("luna_security_rate_limit", {
+    p_bucket_key: "execution-agent:"+hash,
+    p_limit: 30,
+    p_window_seconds: 60
+  });
+  return !rate.error && rate.data?.allowed !== false;
 }
 
 const requiredAdmission = [
@@ -56,21 +62,31 @@ Deno.serve(async (req: Request) => {
           return json({ ok: false, error: "INVALID_REQUEST", missing: key }, 400);
         }
       }
+      const qty=Number(body.qty);
+      const limitPrice=body.limit_price==null?null:Number(body.limit_price);
+      const symbol=String(body.symbol).toUpperCase();
+      const side=String(body.side).toUpperCase();
+      const mode=String(body.mode).toLowerCase();
+      if(!Number.isSafeInteger(qty)||qty<=0||qty>100000000) return json({ok:false,error:"INVALID_QTY"},400);
+      if(limitPrice!==null && (!Number.isFinite(limitPrice)||limitPrice<=0)) return json({ok:false,error:"INVALID_LIMIT_PRICE"},400);
+      if(!/^[A-Z0-9._-]{1,32}$/.test(symbol)) return json({ok:false,error:"INVALID_SYMBOL"},400);
+      if(side!=="BUY"&&side!=="SELL") return json({ok:false,error:"INVALID_SIDE"},400);
+      if(mode!=="paper"&&mode!=="live") return json({ok:false,error:"INVALID_MODE"},400);
 
       const { data, error } = await supabase.rpc("luna_execution_admit_request", {
         p_session_id: String(body.session_id),
         p_strategy_version: String(body.strategy_version),
-        p_mode: String(body.mode).toLowerCase(),
-        p_symbol: String(body.symbol).toUpperCase(),
-        p_side: String(body.side).toUpperCase(),
-        p_qty: Number(body.qty),
-        p_limit_price: body.limit_price == null ? null : Number(body.limit_price),
+        p_mode: mode,
+        p_symbol: symbol,
+        p_side: side,
+        p_qty: qty,
+        p_limit_price: limitPrice,
         p_client_order_id: String(body.client_order_id),
         p_idempotency_key: String(body.idempotency_key),
         p_request_source: "luna-execution-gateway",
       });
 
-      if (error) return json({ ok: false, error: "EXECUTION_GATE_ERROR", detail: error.message }, 500);
+      if (error) return json({ ok: false, error: "EXECUTION_GATE_ERROR" }, 500);
       let result = data ?? { admitted: false, reason: "EMPTY_GATE_RESPONSE" };
       if (result.admitted === true && !result.request_id) {
         const lookup = await supabase
@@ -80,7 +96,7 @@ Deno.serve(async (req: Request) => {
           .limit(1)
           .maybeSingle();
         if (lookup.error) {
-          return json({ ok: false, error: "EXECUTION_LEDGER_LOOKUP_ERROR", detail: lookup.error.message }, 500);
+          return json({ ok: false, error: "EXECUTION_LEDGER_LOOKUP_ERROR" }, 500);
         }
         if (!lookup.data?.request_id) {
           return json({ ok: false, error: "EXECUTION_LEDGER_REQUEST_ID_MISSING" }, 500);
@@ -113,7 +129,7 @@ Deno.serve(async (req: Request) => {
         .limit(1)
         .maybeSingle();
 
-      if (error) return json({ ok: false, error: "MARK_SUBMITTED_FAILED", detail: error.message }, 500);
+      if (error) return json({ ok: false, error: "MARK_SUBMITTED_FAILED" }, 500);
       if (!data) return json({ ok: false, error: "REQUEST_NOT_ADMITTED_OR_ALREADY_UPDATED" }, 409);
       return json({ ok: true, ...data });
     }
@@ -137,7 +153,7 @@ Deno.serve(async (req: Request) => {
         .limit(1)
         .maybeSingle();
 
-      if (error) return json({ ok: false, error: "MARK_DENIED_FAILED", detail: error.message }, 500);
+      if (error) return json({ ok: false, error: "MARK_DENIED_FAILED" }, 500);
       if (!data) return json({ ok: false, error: "REQUEST_NOT_ADMITTED_OR_ALREADY_UPDATED" }, 409);
       return json({ ok: true, ...data });
     }
@@ -160,13 +176,13 @@ Deno.serve(async (req: Request) => {
       else query = query.eq("broker_order_id", brokerOrderId);
 
       const { data, error } = await query.maybeSingle();
-      if (error) return json({ ok: false, error: "LOOKUP_FAILED", detail: error.message }, 500);
+      if (error) return json({ ok: false, error: "LOOKUP_FAILED" }, 500);
       if (!data) return json({ ok: false, error: "NOT_FOUND" }, 404);
       return json({ ok: true, request: data });
     }
 
     return json({ ok: false, error: "UNKNOWN_ACTION" }, 400);
   } catch (error) {
-    return json({ ok: false, error: error instanceof Error ? error.message : String(error) }, 400);
+    return json({ ok: false, error: "BAD_REQUEST" }, 400);
   }
 });
