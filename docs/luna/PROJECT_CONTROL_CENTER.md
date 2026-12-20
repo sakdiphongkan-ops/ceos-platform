@@ -15,7 +15,7 @@
 
 ## Archive integrity correction
 
-The online Source Tables for monthly factor/rank data contain January–May 2026 rows, with row counts matching their v1 manifests, but the current Factor and Rank Source MD5s differ from the corresponding manifest hashes for **all five months (January, February, March, April and May 2026)**. Older months October 2021–December 2025 have already been pruned from Source Tables, so their current source hashes cannot be recomputed from the online tables. No rows should be pruned or overwritten. PR #82 v3 remains a draft candidate to establish exact PostgreSQL NDJSON payload and Storage readback verification before any future deletion.
+The online Source Tables for monthly factor/rank data contain January–May 2026 rows, with row counts matching their v1 manifests. The canonical Production signature function confirms the Factor and Rank Source MD5s match the manifests for February–May 2026, while **January 2026 alone remains mismatched** for both Factors and Ranks. Older months October 2021–December 2025 have already been pruned from Source Tables, so their current source hashes cannot be recomputed from the online tables. No rows should be pruned or overwritten. PR #82 v3 remains a draft candidate to establish exact PostgreSQL NDJSON payload and Storage readback verification before any future deletion.
 
 ## Current remediation PRs
 
@@ -77,7 +77,7 @@ The online Source Tables for monthly factor/rank data contain January–May 2026
 ## Archive and data retention
 
 - M1 archive: 4 v1 manifests and 7 v2 manifests are VERIFIED (v2: 90,167 rows). The source M1 bars table is empty after the prior archive operation. The public legacy v1 prune RPC is fail-closed; v2 pruning requires fresh storage-object readback receipts and exact source row/hash equality. Do not restore/prune until a specific business need and backup check exist.
-- Monthly factor archive v1: 56 VERIFIED manifests covering October 2021–May 2026, approximately 48,031 factor rows and 47,984 rank rows. A 21 Dec source-to-manifest recheck found current Factor and Rank MD5 mismatches for each online month January–May 2026 even though row counts match. Sources for October 2021–December 2025 have already been pruned and cannot be rehashed from online tables. January–May remain online; do not prune them pending PR #82 v3 exact-payload and object-readback reconciliation.
+- Monthly factor archive v1: 56 VERIFIED manifests covering October 2021–May 2026, approximately 48,031 factor rows and 47,984 rank rows. A 21 Dec check through the canonical Production signature function found Factor and Rank MD5s match for February–May 2026; January 2026 alone remains mismatched despite matching row counts. Sources for October 2021–December 2025 have already been pruned and cannot be rehashed from online tables. January remains online and must not be pruned until its payload and object-readback integrity is reconciled.
 - PR #82 remains draft for a PostgreSQL-native NDJSON v3 archive verification path; production object readback and January reconciliation are still required.
 - Storage Guardian remains `RESEARCH_PAUSED`. Research writes stay disabled until headroom is safely below threshold and a verified retention/backup plan is approved. No `VACUUM FULL`, bulk indicator tournament, research prune, or quota override.
 
