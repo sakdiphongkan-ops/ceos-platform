@@ -516,10 +516,17 @@ export default function LunaPortfolioPage() {
 
   const selectWorkspaceTab = useCallback((next: typeof tab) => {
     setTab(next);
+    // Wait for the tab state to commit before calculating the scroll position.
+    // Use an explicit document scroll so WebKit/Safari does not keep the target
+    // below the sticky LUNA header after a mobile navigation tap.
     window.requestAnimationFrame(() => {
-      document.getElementById("portfolio-workspace")?.scrollIntoView({
-        behavior: "smooth",
-        block: "start",
+      window.requestAnimationFrame(() => {
+        const target = document.getElementById("portfolio-workspace");
+        if (!target) return;
+        const stickyHeader = document.querySelector<HTMLElement>(".luna-shell > .topbar");
+        const headerBottom = stickyHeader?.getBoundingClientRect().bottom ?? 0;
+        const targetTop = target.getBoundingClientRect().top + window.scrollY - headerBottom - 12;
+        window.scrollTo({ top: Math.max(0, targetTop), behavior: "auto" });
       });
     });
   }, []);
@@ -748,7 +755,7 @@ function SystemControlRoom({strategy,asOf}:{strategy:string;asOf:string}) {
     <div className="control-columns">
       <div className="control-panel">
         <div className="mini-title"><ShieldCheck size={15}/> Gate audit</div>
-        <div className="gate-list">
+        <div className="gate-list" role="region" aria-label="Gate audit results" tabIndex={0}>
           {checks.map((c:any)=><div className="gate-row" key={c.name}><span>{c.name.replaceAll("_"," ")}</span><GateBadge pass={!!c.pass}/></div>)}
           {!checks.length && <div className="muted">{loading?"กำลังโหลดผล self-test…":state?"Backend did not return self-test checks.":"Self-test unavailable — control API did not return a verified result."}</div>}
         </div>
@@ -821,7 +828,7 @@ function ObserverControlRoom({observer,asOf}:{observer:NonNullable<ShadowStatus[
     <div className="control-columns">
       <div className="control-panel">
         <div className="mini-title"><ShieldCheck size={15}/> Readiness gates</div>
-        <div className="gate-list">
+        <div className="gate-list" role="region" aria-label="Readiness gate results" tabIndex={0}>
           <div className="gate-row"><span>v1.5 OBSERVE quality gate</span><GateBadge pass={observeReady}/></div>
           <div className="gate-row"><span>Paper order authority</span><span className="status-badge blocked">LOCKED</span></div>
           <div className="gate-row"><span>80% active-universe book coverage</span><GateBadge pass={coverageReady}/></div>
