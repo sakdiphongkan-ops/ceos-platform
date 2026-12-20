@@ -1,5 +1,34 @@
 # LUNA — Single Project Control Center
 
+# Verified production follow-up — 21 December 2026 (Bangkok)
+
+> Latest read-only Production snapshot: 00:05 ICT / 17:05 UTC on 21 December 2026. This section supersedes the 18 December snapshot for mutable runtime, registry, storage and open-PR state. No market-hours Tick/Book evidence was available because this check was after the SET session.
+
+## Current fail-closed state
+
+- All three paper runtimes remain `PAUSED` and `paper_only=true`; paper-cycle cron job 36 remains inactive. Global execution controls remain `execution_mode='paper'`, `armed=false`, `kill_switch=false`.
+- v1.5 Registry is now aligned to its actual Research / Not Approved status: `enabled_for_research=true`, `enabled_for_paper=false`, `enabled_for_customer=false`, and `evidence_ref.paper_enabled=false`, `evidence_ref.orders_allowed=false`. The binding remains enabled for its OBSERVE definition but `orders_allowed=false`, `paper_orders_allowed=false`, and `live_execution_allowed=false`.
+- A read-only call to `luna_get_15m_shadow_readiness` returned `paper_ready=false`, `promotion_status='BLOCKED'`, `registry_enabled_for_paper=false`, and these blockers: `STALE_OR_MISSING_ENGINE_SNAPSHOT`, `STALE_OR_FUTURE_TOPTRADER_FEED`, `NO_OPEN_SESSION`, `ENGINE_NOT_RUN`, `INSUFFICIENT_15M_HISTORY`, `QUALITY_GATE_50_BAR_HISTORY_NOT_READY`, `NO_VERIFIED_EXECUTION_BOOK`. This is the expected truthful state, not a failure of the read-only function.
+- TopTrader REST cache still has 927 `OBSERVATION_ONLY` rows, zero received in the prior 15 or 60 minutes at the check, and zero execution-eligible rows. The latest 15m bar remains 11 Dec 16:30 ICT; no new Shadow decisions exist.
+- Storage Guardian at 00:00 ICT reports 475,630,739 bytes / 453.60 MiB, approximately 3.60 MiB above the 450 MiB research stop, zero growth over its prior 30-minute interval, and `RESEARCH_PAUSED`. Raw Prices, core paper tables and archive objects were not changed. Keep Research Writes paused.
+- M1 Volume Module remains intentionally disabled since 2 Dec because its latest bars were stale and its quality thresholds were not met. Do not re-enable it while storage is paused.
+
+## Archive integrity correction
+
+The online Source Tables for monthly factor/rank data contain January–May 2026 rows, with row counts matching their v1 manifests, but the current Factor and Rank Source MD5s differ from the corresponding manifest hashes for **all five months (January, February, March, April and May 2026)**. Older months October 2021–December 2025 have already been pruned from Source Tables, so their current source hashes cannot be recomputed from the online tables. No rows should be pruned or overwritten. PR #82 v3 remains a draft candidate to establish exact PostgreSQL NDJSON payload and Storage readback verification before any future deletion.
+
+## Current remediation PRs
+
+- **PR #85** fixes the browser CI defects: scrollable Gate Lists now have named keyboard-focusable regions, and Mobile Safari workspace navigation uses deterministic scrolling offset by the sticky header. Full CI is pending; do not merge before every required check passes.
+- **PR #84** updates this Control Center. Its earlier LUNA 2.0 browser test failed on the same two defects addressed by PR #85. Keep it open and re-check its CI after #85 is merged.
+- PR #79 remains draft and has an LUNA 2.0 browser compatibility failure on its current head; wait for the accessibility/navigation fix and a clean rerun before considering it.
+- PR #80, #82 and #83 remain draft. #83's synthetic one-row PIT contract test passes, but it is not production PIT validation. #82's local archive v3 worker QA passes, but it has not proven Production object readback for the existing five-month v1 discrepancy.
+
+**Release decision remains OBSERVE / BLOCKED FOR PAPER ORDERS.** No runtime, execution permission, Research Storage Guard or archive deletion control has been opened.
+
+---
+
+
 # Verified production update — 18 December 2026 (Bangkok)
 
 > This dated audit supersedes the 8 December operational snapshot below wherever the two differ. The 8 December section remains historical evidence; do not read it as the current system state. Latest database observations in this update were read at approximately 23:35–23:38 ICT on 18 December 2026.
@@ -48,7 +77,7 @@
 ## Archive and data retention
 
 - M1 archive: 4 v1 manifests and 7 v2 manifests are VERIFIED (v2: 90,167 rows). The source M1 bars table is empty after the prior archive operation. The public legacy v1 prune RPC is fail-closed; v2 pruning requires fresh storage-object readback receipts and exact source row/hash equality. Do not restore/prune until a specific business need and backup check exist.
-- Monthly factor archive v1: 56 VERIFIED manifests covering October 2021–May 2026, approximately 48,031 factor rows and 47,984 rank rows. January source hash mismatch remains unresolved even though row counts match. Current monthly source rows (January–October 2026) remain present. Do not prune them.
+- Monthly factor archive v1: 56 VERIFIED manifests covering October 2021–May 2026, approximately 48,031 factor rows and 47,984 rank rows. A 21 Dec source-to-manifest recheck found current Factor and Rank MD5 mismatches for each online month January–May 2026 even though row counts match. Sources for October 2021–December 2025 have already been pruned and cannot be rehashed from online tables. January–May remain online; do not prune them pending PR #82 v3 exact-payload and object-readback reconciliation.
 - PR #82 remains draft for a PostgreSQL-native NDJSON v3 archive verification path; production object readback and January reconciliation are still required.
 - Storage Guardian remains `RESEARCH_PAUSED`. Research writes stay disabled until headroom is safely below threshold and a verified retention/backup plan is approved. No `VACUUM FULL`, bulk indicator tournament, research prune, or quota override.
 
@@ -72,7 +101,7 @@
 | P1 | Monthly archive v3 | PR #82 remains draft; resolve January checksum mismatch and test production object readback before any prune. |
 | P2 | Auth leaked-password protection | Enable through Supabase Auth security configuration after owner review; no compatible in-chat setting write was available in this audit. |
 
-## Current PR register (18 December)
+## Current PR register (21 December)
 
 | PR | State | Current interpretation |
 |---|---|---|
