@@ -1456,6 +1456,10 @@ body [tabindex]:focus-visible {
     white-space: nowrap;
   }
 }
+.luna-shell .gate-list:focus-visible {
+  outline: 2px solid #2f5640;
+  outline-offset: 3px;
+}
 /* WCAG AA: the empty position-detail helper sits on the dark detail card. */
 .luna-shell .side-card .empty-detail span{color:#c2cfc3!important}
 /* WCAG AA: inactive workspace navigation labels must remain readable on the light surface. */
