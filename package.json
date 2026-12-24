@@ -8,7 +8,8 @@
     "start": "next start",
     "test:architecture": "node --test tests/luna2/full-stack-architecture.test.mjs",
     "test:browser": "playwright test",
-    "test": "npm run test:architecture && npm run test:browser"
+    "test": "npm run test:architecture && npm run test:browser",
+    "test:market-feed": "node --test tests/luna2/toptrader-book-timestamp.test.mjs"
   },
   "dependencies": {
     "@supabase/ssr": "0.7.0",

@@ -24,6 +24,10 @@ Deno.test("chunk summary exposes event rejection counts without quote payloads",
   metrics.validTickFrames = 10;
   metrics.validBookFrames = 7;
   metrics.framesWithoutSymbol = 1;
+  metrics.futureTimestampFrames = 8;
+  metrics.futureBookTimestampFrames = 8;
+  metrics.normalizedBookTimestampFrames = 3;
+  metrics.rejectedFutureBookTimestampFrames = 5;
 
   const summary = summarizeWsChunk({
     chunkIndex: 2,
@@ -43,6 +47,10 @@ Deno.test("chunk summary exposes event rejection counts without quote payloads",
   assertEquals(summary.query, true);
   assertEquals(summary.subscribe, true);
   assertEquals(summary.m.valid_tick, 10);
+  assertEquals(summary.m.future, 8);
+  assertEquals(summary.m.future_book_timestamp_frames, 8);
+  assertEquals(summary.m.normalized_book_timestamps, 3);
+  assertEquals(summary.m.rejected_future_book_timestamps, 5);
   assertEquals(summary.errors, ["NON_JSON_FRAME", "SECOND_ERROR"]);
   assert(!("bid" in summary) && !("ask" in summary) && !("raw" in summary));
 });

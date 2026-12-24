@@ -6,6 +6,7 @@ import {
   classifyTickBookMismatch,
   type SubscriptionMode,
 } from "./coverage-diagnostics.ts";
+import { normalizeFutureBookTimestampBatch } from "./book-timestamp-normalizer.mjs";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
@@ -101,7 +102,20 @@ async function inMarketWindow() {
   return !day.error && day.data === true;
 }
 type TickEvent = { ts:Date; bid:number; ask:number; last:number; isTrade:boolean|null; raw:any };
-type BookEvent = { ts:Date; best:ReturnType<typeof bestBook>; raw:any };
+type BookTimestampNormalization = {
+  status:"PROVIDER_UTC"|"UTC_PLUS_7_CONFIRMED_BY_SAME_SYMBOL_TICK";
+  providerRawDatetime:unknown;
+  offsetMs:number;
+  pairSkewMs:number|null;
+  tickEventTs:string|null;
+};
+type BookEvent = {
+  ts:Date;
+  best:ReturnType<typeof bestBook>;
+  raw:any;
+  normalization:BookTimestampNormalization;
+};
+type FutureBookEvent = { rawTs:Date; best:ReturnType<typeof bestBook>; raw:any };
 async function collectChunk(
   symbols: string[],
   listenMs: number,
@@ -110,6 +124,7 @@ async function collectChunk(
   const latestTicks = new Map<string, TickEvent>();
   const latestTrades = new Map<string, TickEvent>();
   const latestBooks = new Map<string, BookEvent>();
+  const latestFutureBooks = new Map<string, FutureBookEvent>();
   const errors: string[] = [];
   const metrics = emptyWsChunkMetrics();
   let tradeFrames = 0;
@@ -171,6 +186,22 @@ async function collectChunk(
             }
             if (ts.getTime() > Date.now()+2_000) {
               metrics.futureTimestampFrames++;
+              if (type === "book") {
+                const futureBest = bestBook(data);
+                if (futureBest.bid == null || futureBest.ask == null ||
+                    futureBest.bidSize == null || futureBest.askSize == null ||
+                    futureBest.bid > futureBest.ask) {
+                  metrics.invalidBookFrames++;
+                  continue;
+                }
+                metrics.futureBookTimestampFrames++;
+                const previousFutureBook = latestFutureBooks.get(symbol);
+                if (!previousFutureBook || ts.getTime() >= previousFutureBook.rawTs.getTime()) {
+                  latestFutureBooks.set(symbol,{rawTs:ts,best:futureBest,raw:data});
+                } else {
+                  metrics.olderBookFramesIgnored++;
+                }
+              }
               continue;
             }
 
@@ -210,8 +241,18 @@ async function collectChunk(
               }
               metrics.validBookFrames++;
               const prev = latestBooks.get(symbol);
-              if (!prev || ts.getTime() >= prev.ts.getTime()) latestBooks.set(symbol,{ts,best:b,raw:data});
-              else metrics.olderBookFramesIgnored++;
+              if (!prev || ts.getTime() >= prev.ts.getTime()) {
+                latestBooks.set(symbol,{
+                  ts,best:b,raw:data,
+                  normalization:{
+                    status:"PROVIDER_UTC",
+                    providerRawDatetime:data?.datetime ?? null,
+                    offsetMs:0,
+                    pairSkewMs:null,
+                    tickEventTs:null
+                  }
+                });
+              } else metrics.olderBookFramesIgnored++;
             }
           }
         } catch {
@@ -226,7 +267,7 @@ async function collectChunk(
       clearTimeout(timer); finish();
     }
   });
-  return {opened, subscribeSent, frameCount, latestTicks, latestTrades, latestBooks, tradeFrames, errors, metrics};
+  return {opened, subscribeSent, frameCount, latestTicks, latestTrades, latestBooks, latestFutureBooks, tradeFrames, errors, metrics};
 }
 async function sha256(value:string) {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
@@ -336,6 +377,7 @@ Deno.serve(async (req: Request) => {
     const tickMap = new Map<string,TickEvent>();
     const tradeMap = new Map<string,TickEvent>();
     const bookMap = new Map<string,BookEvent>();
+    const futureBookCandidates = new Map<string,{event:FutureBookEvent;chunkIndex:number}>();
     const errors:string[]=[];
     let frames=0, opened=0, subscribed=0, tradeFrames=0;
     for(const c of collected){
@@ -349,6 +391,72 @@ Deno.serve(async (req: Request) => {
       for(const [s,b] of c.latestBooks){const p=bookMap.get(s);if(!p||b.ts>p.ts)bookMap.set(s,b);}
     }
     const now=Date.now();
+    for(let chunkIndex=0;chunkIndex<collected.length;chunkIndex++){
+      for(const [symbol,event] of collected[chunkIndex].latestFutureBooks){
+        const previous=futureBookCandidates.get(symbol);
+        if(!previous || event.rawTs>previous.event.rawTs){
+          futureBookCandidates.set(symbol,{event,chunkIndex});
+        }
+      }
+    }
+    const futureBookBatch=normalizeFutureBookTimestampBatch(
+      [...futureBookCandidates.entries()].map(([symbol,candidate])=>({
+        symbol,
+        rawTimestampMs:candidate.event.rawTs.getTime(),
+        nowMs:now,
+        tickTimestampMs:tickMap.get(symbol)?.ts.getTime() ?? null,
+        maxBookAgeMs:MAX_BOOK_AGE_MS,
+        maxTickAgeMs:MAX_TICK_AGE_MS,
+        maxPairSkewMs:MAX_PAIR_SKEW_MS,
+        futureToleranceMs:2_000,
+      })),
+      3,
+    );
+    let normalizedFutureBookSymbols=0;
+    let rejectedFutureBookSymbols=0;
+    for(const candidate of futureBookBatch.results){
+      const source=futureBookCandidates.get(candidate.symbol);
+      const chunk=source ? collected[source.chunkIndex] : null;
+      if(candidate.result.status==="NORMALIZED_UTC_PLUS_7" && candidate.result.timestampMs!==null && source){
+        const correctedTs=new Date(candidate.result.timestampMs);
+        const tick=tickMap.get(candidate.symbol);
+        const normalizedBook:BookEvent={
+          ts:correctedTs,
+          best:source.event.best,
+          raw:source.event.raw,
+          normalization:{
+            status:"UTC_PLUS_7_CONFIRMED_BY_SAME_SYMBOL_TICK",
+            providerRawDatetime:source.event.raw?.datetime ?? null,
+            offsetMs:candidate.result.offsetMs,
+            pairSkewMs:candidate.result.pairSkewMs,
+            tickEventTs:tick?.ts.toISOString() ?? null
+          }
+        };
+        const existing=bookMap.get(candidate.symbol);
+        if(!existing || normalizedBook.ts.getTime()>=existing.ts.getTime()){
+          bookMap.set(candidate.symbol,normalizedBook);
+          if(chunk){
+            chunk.metrics.normalizedBookTimestampFrames++;
+            chunk.metrics.validBookFrames++;
+          }
+          normalizedFutureBookSymbols++;
+        }else{
+          if(chunk) chunk.metrics.rejectedFutureBookTimestampFrames++;
+          rejectedFutureBookSymbols++;
+        }
+      }else{
+        if(chunk) chunk.metrics.rejectedFutureBookTimestampFrames++;
+        rejectedFutureBookSymbols++;
+      }
+    }
+    for(let i=0;i<chunkDiagnostics.length;i++){
+      const m=collected[i].metrics;
+      const summary=chunkDiagnostics[i] as any;
+      summary.m.future_book_timestamp_frames=m.futureBookTimestampFrames;
+      summary.m.normalized_book_timestamps=m.normalizedBookTimestampFrames;
+      summary.m.rejected_future_book_timestamps=m.rejectedFutureBookTimestampFrames;
+      summary.m.valid_book=m.validBookFrames;
+    }
     const valid:any[]=[];
     let stale=0, mismatch=0, pairMissing=0;
     const mismatchReasonCounts: Record<string, number> = {};
@@ -416,6 +524,11 @@ Deno.serve(async (req: Request) => {
           latest_trade_event_ts:trade?.ts.toISOString() ?? null,
           trade_event_age_ms:freshTrade ? Math.round(tradeAgeMs!) : null,
           book_event_ts:b.ts.toISOString(),
+          book_event_ts_provider_raw:b.normalization.providerRawDatetime,
+          book_timestamp_normalization:b.normalization.status,
+          book_timestamp_offset_ms:b.normalization.offsetMs,
+          book_tick_pair_skew_ms:b.normalization.pairSkewMs ?? Math.round(skew),
+          tick_event_ts_for_book_normalization:b.normalization.tickEventTs,
           tick_age_ms:Math.round(tickAge),
           book_age_ms:Math.round(bookAge),
           event_pair_skew_ms:Math.round(skew),
@@ -461,6 +574,11 @@ Deno.serve(async (req: Request) => {
        fresh_trade_symbols:valid.filter((row:any)=>row.raw?.trade_event_present===true).length,
        book_symbols:bookMap.size,
       valid_two_sided_matches:valid.length,missing_tick_or_book:pairMissing,stale_pairs:stale,mismatch_pairs:mismatch,
+      future_book_timestamp_candidates:futureBookCandidates.size,
+      normalized_future_book_symbols:normalizedFutureBookSymbols,
+      rejected_future_book_symbols:rejectedFutureBookSymbols,
+      future_book_timestamp_confirmation_quorum:3,
+      future_book_timestamp_quorum_met:futureBookBatch.quorumMet,
       mismatch_reason_counts:mismatchReasonCounts,
       mismatch_diagnostics:mismatchDiagnostics,
       mismatch_diagnostics_truncated:mismatch>mismatchDiagnostics.length,
