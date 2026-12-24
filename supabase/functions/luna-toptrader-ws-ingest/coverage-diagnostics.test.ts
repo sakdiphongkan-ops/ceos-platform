@@ -48,7 +48,7 @@ Deno.test("chunk summary exposes event rejection counts without quote payloads",
   assertEquals(summary.subscribe, true);
   assertEquals(summary.m.valid_tick, 10);
   assertEquals(summary.m.future, 8);
-  assertEquals(summary.m.future_book_candidates, 8);
+  assertEquals(summary.m.future_book_timestamp_frames, 8);
   assertEquals(summary.m.normalized_book_timestamps, 3);
   assertEquals(summary.m.rejected_future_book_timestamps, 5);
   assertEquals(summary.errors, ["NON_JSON_FRAME", "SECOND_ERROR"]);
