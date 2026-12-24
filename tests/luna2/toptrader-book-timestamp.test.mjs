@@ -104,6 +104,19 @@ test("requires three distinct same-run Symbols before accepting UTC+07 Book norm
   assert.ok(result.results.every((entry) => entry.result.reason === "UTC_PLUS_7_CONFIRMATION_QUORUM_NOT_MET"));
 });
 
+test("does not count repeated frames from one Symbol toward the three-Symbol quorum", () => {
+  const candidates = [0, 1, 2].map(() => ({
+    symbol: "PTT",
+    rawTimestampMs: tickMs + TOPTRADER_BOOK_UTC_PLUS_7_OFFSET_MS,
+    nowMs,
+    tickTimestampMs: tickMs,
+  }));
+  const result = normalizeFutureBookTimestampBatch(candidates, 3);
+  assert.equal(result.confirmedSymbols, 1);
+  assert.equal(result.quorumMet, false);
+  assert.ok(result.results.every((entry) => entry.result.reason === "UTC_PLUS_7_CONFIRMATION_QUORUM_NOT_MET"));
+});
+
 test("accepts only individually verified candidates after three distinct Symbols confirm in one batch", () => {
   const candidates = ["PTT", "KBANK", "AOT", "ADVANC"].map((symbol) => ({
     symbol,
