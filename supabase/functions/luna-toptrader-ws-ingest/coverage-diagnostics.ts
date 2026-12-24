@@ -83,7 +83,7 @@ export function summarizeWsChunk(input: {
       outside: input.metrics.framesOutsideRequestedSymbols,
       bad_ts: input.metrics.missingOrInvalidTimestampFrames,
       future: input.metrics.futureTimestampFrames,
-      future_book_candidates: input.metrics.futureBookTimestampFrames,
+      future_book_timestamp_frames: input.metrics.futureBookTimestampFrames,
       normalized_book_timestamps: input.metrics.normalizedBookTimestampFrames,
       rejected_future_book_timestamps: input.metrics.rejectedFutureBookTimestampFrames,
       invalid_tick: input.metrics.invalidTickFrames,
