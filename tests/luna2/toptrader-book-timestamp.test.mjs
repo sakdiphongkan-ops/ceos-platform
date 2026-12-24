@@ -79,15 +79,15 @@ test("rejects a stale Tick reference even if the adjusted Book time appears rece
   assert.equal(result.reason, "TICK_REFERENCE_AGE_OUT_OF_RANGE");
 });
 
-test("rejects a Book observation older than the 60-second freshness gate", () => {
-  const corrected = nowMs - 90_000;
+test("rejects a Book observation just beyond the 60-second freshness gate", () => {
+  const corrected = nowMs - 60_001;
   const result = normalizeFutureBookTimestamp({
     rawTimestampMs: corrected + TOPTRADER_BOOK_UTC_PLUS_7_OFFSET_MS,
     nowMs,
     tickTimestampMs: corrected,
   });
   assert.equal(result.status, "REJECT");
-  assert.equal(result.reason, "FUTURE_BOOK_NOT_UTC_PLUS_7");
+  assert.equal(result.reason, "NORMALIZED_BOOK_AGE_OUT_OF_RANGE");
 });
 
 
