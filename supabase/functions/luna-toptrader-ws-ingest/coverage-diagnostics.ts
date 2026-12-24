@@ -13,6 +13,9 @@ export type WsChunkMetrics = {
   framesOutsideRequestedSymbols: number;
   missingOrInvalidTimestampFrames: number;
   futureTimestampFrames: number;
+  futureBookTimestampFrames: number;
+  normalizedBookTimestampFrames: number;
+  rejectedFutureBookTimestampFrames: number;
   invalidTickFrames: number;
   invalidBookFrames: number;
   validTickFrames: number;
@@ -31,6 +34,9 @@ export function emptyWsChunkMetrics(): WsChunkMetrics {
     framesOutsideRequestedSymbols: 0,
     missingOrInvalidTimestampFrames: 0,
     futureTimestampFrames: 0,
+    futureBookTimestampFrames: 0,
+    normalizedBookTimestampFrames: 0,
+    rejectedFutureBookTimestampFrames: 0,
     invalidTickFrames: 0,
     invalidBookFrames: 0,
     validTickFrames: 0,
@@ -77,6 +83,9 @@ export function summarizeWsChunk(input: {
       outside: input.metrics.framesOutsideRequestedSymbols,
       bad_ts: input.metrics.missingOrInvalidTimestampFrames,
       future: input.metrics.futureTimestampFrames,
+      future_book_candidates: input.metrics.futureBookTimestampFrames,
+      normalized_book_timestamps: input.metrics.normalizedBookTimestampFrames,
+      rejected_future_book_timestamps: input.metrics.rejectedFutureBookTimestampFrames,
       invalid_tick: input.metrics.invalidTickFrames,
       invalid_book: input.metrics.invalidBookFrames,
       valid_tick: input.metrics.validTickFrames,
