@@ -38,6 +38,9 @@ jobs:
       - name: Full-stack architecture tests
         run: npm run test:architecture
 
+      - name: Verified market-feed timestamp compatibility tests
+        run: npm run test:market-feed
+
   browser-compatibility:
     # Pin the supported LTS image; WebKit system packages can take longer on fresh runners.
     runs-on: ubuntu-24.04
