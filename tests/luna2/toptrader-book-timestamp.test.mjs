@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   normalizeFutureBookTimestamp,
+  normalizeFutureBookTimestampBatch,
   TOPTRADER_BOOK_UTC_PLUS_7_OFFSET_MS,
 } from "../../supabase/functions/luna-toptrader-ws-ingest/book-timestamp-normalizer.mjs";
 
@@ -86,4 +87,36 @@ test("rejects a Book observation older than the 60-second freshness gate", () =>
   });
   assert.equal(result.status, "REJECT");
   assert.equal(result.reason, "FUTURE_BOOK_NOT_UTC_PLUS_7");
+});
+
+
+test("requires three distinct same-run Symbols before accepting UTC+07 Book normalization", () => {
+  const candidates = ["PTT", "KBANK"].map((symbol) => ({
+    symbol,
+    rawTimestampMs: tickMs + TOPTRADER_BOOK_UTC_PLUS_7_OFFSET_MS,
+    nowMs,
+    tickTimestampMs: tickMs,
+  }));
+  const result = normalizeFutureBookTimestampBatch(candidates, 3);
+  assert.equal(result.confirmedSymbols, 2);
+  assert.equal(result.quorumMet, false);
+  assert.ok(result.results.every((entry) => entry.result.status === "REJECT"));
+  assert.ok(result.results.every((entry) => entry.result.reason === "UTC_PLUS_7_CONFIRMATION_QUORUM_NOT_MET"));
+});
+
+test("accepts only individually verified candidates after three distinct Symbols confirm in one batch", () => {
+  const candidates = ["PTT", "KBANK", "AOT", "ADVANC"].map((symbol) => ({
+    symbol,
+    rawTimestampMs: tickMs + TOPTRADER_BOOK_UTC_PLUS_7_OFFSET_MS,
+    nowMs,
+    tickTimestampMs: tickMs,
+  }));
+  candidates[3].tickTimestampMs = nowMs - 70_000;
+  const result = normalizeFutureBookTimestampBatch(candidates, 3);
+  assert.equal(result.confirmedSymbols, 3);
+  assert.equal(result.quorumMet, true);
+  assert.deepEqual(
+    result.results.map((entry) => entry.result.status),
+    ["NORMALIZED_UTC_PLUS_7", "NORMALIZED_UTC_PLUS_7", "NORMALIZED_UTC_PLUS_7", "REJECT"],
+  );
 });
