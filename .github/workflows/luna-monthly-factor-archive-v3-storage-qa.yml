@@ -1,0 +1,127 @@
+name: LUNA monthly-factor archive v3 Storage and Worker E2E QA
+
+on:
+  pull_request:
+    branches:
+      - master
+    paths:
+      - "supabase/functions/luna-monthly-factor-archive-v3/**"
+      - "supabase/migrations/*_luna_monthly_factor_archive_ndjson_v2.sql"
+      - "tests/luna/monthly-factor-archive-v3.*.sql"
+      - "tests/luna/monthly-factor-archive-v3.*.test.ts"
+      - ".github/workflows/luna-monthly-factor-archive-v3-storage-qa.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  archive-worker-e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+
+      - uses: supabase/setup-cli@v3.2.0
+        with:
+          version: 3.2.0
+
+      - name: Initialize isolated local Supabase project and copy the draft worker
+        run: |
+          mkdir -p /tmp/luna-storage-qa
+          cd /tmp/luna-storage-qa
+          supabase init
+          mkdir -p supabase/functions/luna-monthly-factor-archive-v3
+          cp -a "$GITHUB_WORKSPACE/supabase/functions/luna-monthly-factor-archive-v3/." \
+            supabase/functions/luna-monthly-factor-archive-v3/
+
+      - name: Start isolated local Supabase stack with Edge Runtime
+        working-directory: /tmp/luna-storage-qa
+        run: |
+          supabase start -x realtime,imgproxy,mailpit,postgres-meta,studio,logflare,vector,supavisor
+
+      - name: Export local credentials only
+        working-directory: /tmp/luna-storage-qa
+        run: |
+          supabase status -o env > /tmp/luna-storage-qa/status.env
+          set -a
+          . /tmp/luna-storage-qa/status.env
+          set +a
+          test -n "${API_URL:-}"
+          test -n "${DB_URL:-}"
+          test -n "${SERVICE_ROLE_KEY:-}"
+          test -n "${ANON_KEY:-}"
+          {
+            printf 'SUPABASE_URL=%s\n' "$API_URL"
+            printf 'SUPABASE_DB_URL=%s\n' "$DB_URL"
+            printf 'SUPABASE_SERVICE_ROLE_KEY=%s\n' "$SERVICE_ROLE_KEY"
+            printf 'SUPABASE_ANON_KEY=%s\n' "$ANON_KEY"
+            printf 'LUNA_SCHEDULER_TOKEN=luna-worker-e2e-ci-token\n'
+            printf 'LUNA_WORKER_URL=%s/functions/v1/luna-monthly-factor-archive-v3\n' "$API_URL"
+          } >> "$GITHUB_ENV"
+          {
+            printf 'SUPABASE_URL=%s\n' "$API_URL"
+            printf 'SUPABASE_SECRET_KEYS={"default":"%s"}\n' "$SERVICE_ROLE_KEY"
+            printf 'SUPABASE_SERVICE_ROLE_KEY=%s\n' "$SERVICE_ROLE_KEY"
+          } > /tmp/luna-storage-qa/worker.env
+
+      - name: Install Postgres client for synthetic fixture only
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y postgresql-client
+
+      - name: Apply v3 PostgreSQL fixture and isolated worker fixture
+        run: |
+          psql "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 \
+            -f tests/luna/monthly-factor-archive-v3.postgres.sql
+          psql "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 \
+            -f tests/luna/monthly-factor-archive-v3.worker-fixture.sql
+
+      - name: Start the actual Edge Function locally
+        working-directory: /tmp/luna-storage-qa
+        run: |
+          supabase functions serve luna-monthly-factor-archive-v3 \
+            --env-file /tmp/luna-storage-qa/worker.env --no-verify-jwt \
+            > /tmp/luna-storage-qa/worker.log 2>&1 < /dev/null &
+          echo $! > /tmp/luna-storage-qa/worker.pid
+          status=000
+          for attempt in $(seq 1 90); do
+            status=$(curl -sS -o /tmp/luna-storage-qa/ready.json -w '%{http_code}' \
+              -H "apikey: $SUPABASE_SERVICE_ROLE_KEY" \
+              -H "Authorization: Bearer $SUPABASE_SERVICE_ROLE_KEY" \
+              -X GET "$LUNA_WORKER_URL" || true)
+            if [ "$status" = "405" ]; then
+              break
+            fi
+            sleep 1
+          done
+          if [ "$status" != "405" ]; then
+            cat /tmp/luna-storage-qa/worker.log
+            echo "LOCAL_EDGE_FUNCTION_DID_NOT_START status=$status"
+            exit 1
+          fi
+
+      - name: Install targeted Deno dependencies for worker E2E test
+        run: |
+          deno install --node-modules-dir=auto \
+            --entrypoint tests/luna/monthly-factor-archive-v3.worker.test.ts
+
+      - name: Exercise archive, upload/readback, semantic verify, restore and idempotency
+        run: |
+          deno test --node-modules-dir=auto --allow-env --allow-net \
+            tests/luna/monthly-factor-archive-v3.worker.test.ts
+
+      - name: Stop local function process
+        if: always()
+        run: |
+          if [ -f /tmp/luna-storage-qa/worker.pid ]; then
+            kill "$(cat /tmp/luna-storage-qa/worker.pid)" 2>/dev/null || true
+          fi
+
+      - name: Stop isolated Supabase stack
+        if: always()
+        working-directory: /tmp/luna-storage-qa
+        run: supabase stop --no-backup || true
