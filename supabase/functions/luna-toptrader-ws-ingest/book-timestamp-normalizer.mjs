@@ -130,3 +130,51 @@ export function normalizeFutureBookTimestamp(input) {
     reason: null,
   };
 }
+
+
+/**
+ * Normalize a set of future Book timestamps using a distinct-symbol quorum.
+ * Inputs must contain at most one (latest) candidate per symbol for this ingest
+ * run. A candidate that individually matches the UTC+07 signature is still
+ * rejected unless at least minimumConfirmations distinct Symbols independently
+ * match fresh same-symbol Tick timestamps in the same run.
+ *
+ * @param {Array<NormalizeFutureBookTimestampInput & {symbol: string}>} inputs
+ * @param {number} [minimumConfirmations=3]
+ */
+export function normalizeFutureBookTimestampBatch(inputs, minimumConfirmations = 3) {
+  const evaluated = inputs.map((input) => ({
+    symbol: String(input.symbol ?? "").trim().toUpperCase(),
+    result: normalizeFutureBookTimestamp(input),
+  }));
+  const confirmedSymbols = new Set(
+    evaluated
+      .filter((entry) => entry.result.status === "NORMALIZED_UTC_PLUS_7" && entry.symbol)
+      .map((entry) => entry.symbol),
+  );
+  const quorumMet = Number.isInteger(minimumConfirmations)
+    && minimumConfirmations >= 1
+    && confirmedSymbols.size >= minimumConfirmations;
+
+  return {
+    minimumConfirmations,
+    confirmedSymbols: confirmedSymbols.size,
+    quorumMet,
+    results: evaluated.map((entry) => {
+      if (entry.result.status !== "NORMALIZED_UTC_PLUS_7" || quorumMet) {
+        return entry;
+      }
+      return {
+        symbol: entry.symbol,
+        result: {
+          ...entry.result,
+          status: "REJECT",
+          timestampMs: null,
+          reason: "UTC_PLUS_7_CONFIRMATION_QUORUM_NOT_MET",
+        },
+      };
+    }).map((entry) => entry.symbol
+      ? entry
+      : { ...entry, symbol: "" }),
+  };
+}
