@@ -56,11 +56,12 @@ test("rejects arbitrary future timestamps that do not match the UTC+07 signature
 });
 
 test("rejects a normalized Book/Tick pair outside the 25-second skew limit", () => {
-  const corrected = tickMs + 30_001;
+  const freshTickMs = nowMs - 40_000;
+  const corrected = freshTickMs + 30_001;
   const result = normalizeFutureBookTimestamp({
     rawTimestampMs: corrected + TOPTRADER_BOOK_UTC_PLUS_7_OFFSET_MS,
     nowMs,
-    tickTimestampMs: tickMs,
+    tickTimestampMs: freshTickMs,
   });
   assert.equal(result.status, "REJECT");
   assert.equal(result.reason, "NORMALIZED_BOOK_TICK_PAIR_SKEW");
