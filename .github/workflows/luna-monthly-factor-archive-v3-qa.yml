@@ -1,0 +1,61 @@
+name: LUNA monthly-factor archive v3 QA
+
+on:
+  pull_request:
+    branches:
+      - master
+    paths:
+      - "supabase/migrations/*_luna_monthly_factor_archive_ndjson_v2.sql"
+      - "supabase/functions/luna-monthly-factor-archive-v3/**"
+      - ".github/workflows/luna-monthly-factor-archive-v3-qa.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  archive-ndjson-contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+
+      - name: Type-check archive worker
+        run: deno check --node-modules-dir=auto supabase/functions/luna-monthly-factor-archive-v3/index.ts
+
+      - name: Run raw NDJSON and numeric-lexeme tests
+        run: deno test --allow-read supabase/functions/luna-monthly-factor-archive-v3/archive-format.test.ts
+
+      - name: Install PostgreSQL client
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql-client
+
+      - name: Apply migration and test real PostgreSQL export, validation, and restore
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres
+        run: |
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f tests/luna/monthly-factor-archive-v3.postgres.sql
+
+      - name: Verify migration and source files are present
+        run: |
+          test -s supabase/migrations/20261209190000_luna_monthly_factor_archive_ndjson_v2.sql
+          test -s supabase/functions/luna-monthly-factor-archive-v3/index.ts
+          test -s supabase/functions/luna-monthly-factor-archive-v3/archive-format.ts
